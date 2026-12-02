@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- Add the `fancy_list` plugin for alphabetic and Roman ordered lists, with optional ordinal indicators and multi-letter numbering.
+
 ## 0.7.0 - 2026-11-10
 
 A security and bug-fix release.
