@@ -3,3 +3,5 @@
   date: July 12, 2017
   version: 2.0.3
   changes:
+    - Applied upstream commit 694a9e9c22d146c9315f3f614a364ce476fdab14
+      (Correct lazy paragraph continuations).
