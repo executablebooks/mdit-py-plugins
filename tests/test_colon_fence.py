@@ -69,3 +69,16 @@ def test_block_name_is_escaped(source, expected):
     """
     md = MarkdownIt("commonmark", {"html": False}).use(colon_fence_plugin)
     assert md.render(source) == expected
+
+
+@pytest.mark.parametrize(
+    "source,content",
+    [("> :::name\n>", ""), ("> :::name\n> ", ""), ("> :::name\n>\n>", "\n")],
+)
+def test_empty_last_line_in_blockquote(source, content):
+    """Fixed an IndexError when the last line is empty inside a blockquote."""
+    md = MarkdownIt("commonmark").use(colon_fence_plugin)
+    assert md.render(source) == (
+        f'<blockquote>\n<pre><code class="block-name" >{content}</code></pre>\n'
+        "</blockquote>\n"
+    )

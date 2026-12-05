@@ -36,6 +36,17 @@ def test_no_new_line_issue(data_regression):
     data_regression.check([t.as_dict() for t in tokens])
 
 
+@pytest.mark.parametrize(
+    "source", ["> ::: name\n>", "> ::: name\n> ", "> ::: name\n>\n>"]
+)
+def test_empty_last_line_in_blockquote(source):
+    """Fixed an IndexError when the last line is empty inside a blockquote."""
+    md = MarkdownIt("commonmark").use(container_plugin, "name")
+    assert md.render(source) == (
+        '<blockquote>\n<div class="name"></div>\n</blockquote>\n'
+    )
+
+
 FIXTURE_PATH = Path(__file__).parent.joinpath("fixtures", "container.md")
 
 
