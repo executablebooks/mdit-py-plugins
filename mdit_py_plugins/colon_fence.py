@@ -86,7 +86,9 @@ def _rule(state: StateBlock, startLine: int, endLine: int, silent: bool) -> bool
             #  test
             break
 
-        if state.src[pos] != marker:
+        # an empty last line, such as `>` closing a blockquote,
+        # starts at the end of the source
+        if pos >= maximum or state.src[pos] != marker:
             continue
 
         if is_code_block(state, nextLine):
