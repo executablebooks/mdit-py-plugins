@@ -33,6 +33,8 @@ def deflist_plugin(md: MarkdownIt) -> None:
 
         if start >= maximum:
             return -1
+        if is_code_block(state, line):
+            return -1
 
         # Check bullet
         marker = state.src[start]

@@ -3,3 +3,5 @@
   date: July 12, 2017
   version: 2.0.3
   changes:
+    - Applied upstream commit 9dc9a89752c6bdc1885ab67479e852b52b03df0f
+      (Limit definition marker indentation to 3 spaces).
