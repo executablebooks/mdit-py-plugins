@@ -26,7 +26,7 @@ def fieldlist_plugin(md: MarkdownIt) -> None:
 
           paragraph 2
 
-    A field name may consist of any characters except colons (":").
+    A colon in a field name must be backslash-escaped.
     Inline markup is parsed in field names.
 
     The field name is followed by whitespace and the field body.
@@ -62,29 +62,18 @@ def parseNameMarker(state: StateBlock, startLine: int) -> tuple[int, str]:
     if state.src[pos] != ":":
         return -1, ""
 
-    # scan name length
-    name_length = 1
-    found_close = False
-    for ch in state.src[pos + 1 :]:
-        if ch == "\n":
-            break
+    pos += 1
+    while pos < maximum:
+        ch = state.src[pos]
         if ch == ":":
-            # TODO backslash escapes
-            found_close = True
+            name_text = state.src[start + 1 : pos]
+            if name_text.strip():
+                return pos + 1, name_text
             break
-        name_length += 1
+        # Skip an escaped colon or backslash; inline parsing unescapes the name.
+        pos += 2 if ch == "\\" else 1
 
-    if not found_close:
-        return -1, ""
-
-    # get name
-    name_text = state.src[pos + 1 : pos + name_length]
-
-    # name should contain at least one character
-    if not name_text.strip():
-        return -1, ""
-
-    return pos + name_length + 1, name_text
+    return -1, ""
 
 
 @contextmanager

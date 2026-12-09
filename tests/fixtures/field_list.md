@@ -556,3 +556,34 @@ Double nested field list:
 </dd>
 </dl>
 .
+
+Escaped colon in a field name:
+.
+:Input\: units: seconds
+.
+<dl class="field-list">
+<dt>Input: units</dt>
+<dd>
+<p>seconds</p>
+</dd>
+</dl>
+.
+
+An escaped backslash before the closing colon:
+.
+:Path\\: root
+.
+<dl class="field-list">
+<dt>Path\</dt>
+<dd>
+<p>root</p>
+</dd>
+</dl>
+.
+
+An escaped colon without a closing marker:
+.
+:unfinished\:
+.
+<p>:unfinished:</p>
+.
