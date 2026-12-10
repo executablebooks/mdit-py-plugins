@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- 🐛 FIX: `admon`, `container`, `front_matter` and `myst_blocks` no longer raise `IndexError` on an empty quoted line at the end of the source, such as `>-\n>\n>`.
+
 ## 0.7.0 - 2026-11-10
 
 A security and bug-fix release.
