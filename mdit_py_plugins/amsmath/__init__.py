@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 import re
 from typing import TYPE_CHECKING
+from weakref import WeakKeyDictionary
 
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import escapeHtml
@@ -96,6 +97,15 @@ def amsmath_plugin(
     md.add_render_rule("amsmath", render_amsmath_block)
 
 
+# For each parser state, the closing tags known to be missing from the end of a block:
+# (closing tag, end line) -> the first line from which a search for it failed.
+# Without this, every unclosed opening tag re-scans the rest of the block,
+# which takes quadratic time on many unclosed environments.
+_MISSING_CLOSINGS: WeakKeyDictionary[StateBlock, dict[tuple[str, int], int]] = (
+    WeakKeyDictionary()
+)
+
+
 def amsmath_block(
     state: StateBlock, startLine: int, endLine: int, silent: bool
 ) -> bool:
@@ -120,6 +130,11 @@ def amsmath_block(
     numbered = match_open.group(2)
     closing = rf"\end{{{match_open.group(1)}{match_open.group(2)}}}"
 
+    # a search from an earlier line already found no closing tag before endLine
+    missing = _MISSING_CLOSINGS.setdefault(state, {})
+    if startLine >= missing.get((closing, endLine), endLine):
+        return False
+
     # start looking for the closing tag, including the current line
     nextLine = startLine - 1
 
@@ -127,6 +142,7 @@ def amsmath_block(
         nextLine += 1
         if nextLine >= endLine:
             # reached the end of the block without finding the closing tag
+            missing[(closing, endLine)] = startLine
             return False
 
         next_start = state.bMarks[nextLine] + state.tShift[nextLine]
