@@ -82,7 +82,7 @@ def admonition(state: StateBlock, startLine: int, endLine: int, silent: bool) ->
     maximum = state.eMarks[startLine]
 
     # Check out the first character quickly, which should filter out most of non-containers
-    if state.src[start] not in MARKER_CHARS:
+    if start >= maximum or state.src[start] not in MARKER_CHARS:
         return False
 
     # Check out the rest of the marker string

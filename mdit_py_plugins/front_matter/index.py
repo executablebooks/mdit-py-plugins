@@ -88,7 +88,7 @@ def _front_matter_rule(
             #  test
             break
 
-        if state.src[start] != marker_chr:
+        if start >= maximum or state.src[start] != marker_chr:
             continue
 
         if is_code_block(state, nextLine):
