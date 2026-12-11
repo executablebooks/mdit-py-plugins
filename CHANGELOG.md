@@ -1,5 +1,16 @@
 # Change Log
 
+## Unreleased
+
+### 🔒 Security
+
+- 🔒 FIX: Escape `env["docId"]` in the `footnote` anchor name
+
+  The three `footnote` render rules interpolate the anchor name into `id="fn..."`, `id="fnref..."` and `href="#fn..."`,
+  and the `docId` prefix was emitted as given, so an application that derives it from document text
+  (a page title, a filename, a wiki slug) injected HTML even with markdown-it-py's `html` option off.
+  A `docId` containing `&`, `<`, `>` or `"` is now escaped in those attributes.
+
 ## 0.7.0 - 2026-11-10
 
 A security and bug-fix release.

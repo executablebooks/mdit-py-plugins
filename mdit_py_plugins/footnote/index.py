@@ -7,6 +7,7 @@ from functools import partial
 from typing import TYPE_CHECKING, TypedDict
 
 from markdown_it import MarkdownIt
+from markdown_it.common.utils import escapeHtml
 from markdown_it.helpers import parseLinkLabel
 from markdown_it.rules_block import StateBlock
 from markdown_it.rules_core import StateCore
@@ -412,7 +413,9 @@ def render_footnote_anchor_name(
 
     doc_id = env.get("docId", None)
     if isinstance(doc_id, str):
-        prefix = f"-{doc_id}-"
+        # the three footnote renderers below interpolate this name into an
+        # ``id`` or ``href`` attribute, so escape it here, where it enters
+        prefix = f"-{escapeHtml(doc_id)}-"
 
     return prefix + n
 
