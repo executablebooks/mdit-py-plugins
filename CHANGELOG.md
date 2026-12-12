@@ -1,5 +1,12 @@
 # Change Log
 
+## Unreleased
+
+- 🐛 FIX: `tasklists_plugin` is no longer quadratic in the number of task items.
+  The core rule walked back over the whole token stream to find the list each item belongs to,
+  so a flat list of 8000 items (62 KiB) took 17.4s to render, against 0.6s without the plugin.
+  It now renders in 0.7s. Output is unchanged.
+
 ## 0.7.0 - 2026-11-10
 
 A security and bug-fix release.

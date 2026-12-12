@@ -1,6 +1,7 @@
 from pathlib import Path
 import re
 from textwrap import dedent
+import time
 
 from markdown_it import MarkdownIt
 from markdown_it.utils import read_fixture_file
@@ -81,3 +82,31 @@ def test_label_after_entity_is_shown_literally():
     )
     labels = re.findall(r"<label [^>]*>(.*?)</label>", md.render("- [ ] a &amp; b\n"))
     assert labels == [" a &amp;amp; b"]
+
+
+@pytest.mark.timeout(60)
+def test_flat_task_list_stays_linear():
+    """The core rule must not re-scan the tokens before each item.
+
+    It walked back over the whole token stream to find the list a task item
+    belongs to, so a flat list of n items cost O(n**2): 8000 items (62 KiB of
+    Markdown) took 17.4s, against 0.6s for the same source without the plugin.
+    The budget is a multiple of that plugin-free parse, so it does not depend
+    on how fast the machine is.
+    """
+    source = "- [ ] a\n" * 3000
+    MarkdownIt("commonmark").render("- [ ] warm up\n")
+
+    start = time.perf_counter()
+    MarkdownIt("commonmark").render(source)
+    baseline = time.perf_counter() - start
+
+    md = MarkdownIt("commonmark").use(tasklists_plugin)
+    start = time.perf_counter()
+    md.render(source)
+    elapsed = time.perf_counter() - start
+
+    assert elapsed < baseline * 5, (
+        f"3000 task items took {elapsed:.3f}s, {elapsed / baseline:.1f}x the "
+        f"{baseline:.3f}s parse without the plugin; the rule is super-linear"
+    )
