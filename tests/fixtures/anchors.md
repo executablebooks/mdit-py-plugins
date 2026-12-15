@@ -50,6 +50,41 @@ uniqueness:
 <h2 id="a-2">a</h2>
 .
 
+uniqueness (a title takes a suffix first):
+.
+# a-1
+# a
+# a
+.
+<h1 id="a-1">a-1</h1>
+<h1 id="a">a</h1>
+<h1 id="a-2">a</h1>
+.
+
+uniqueness (a title equals an earlier suffixed slug):
+.
+# a
+# a
+# a-1
+.
+<h1 id="a">a</h1>
+<h1 id="a-1">a</h1>
+<h1 id="a-1-1">a-1</h1>
+.
+
+uniqueness (a later title takes the next suffix):
+.
+# a
+# a
+# a-2
+# a
+.
+<h1 id="a">a</h1>
+<h1 id="a-1">a</h1>
+<h1 id="a-2">a-2</h1>
+<h1 id="a-3">a</h1>
+.
+
 standard (permalink after):
 .
 # a
