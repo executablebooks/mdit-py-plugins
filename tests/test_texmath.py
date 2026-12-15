@@ -375,3 +375,20 @@ def test_inline_unclosed_is_linear(delimiters, unit, tail):
     md = MarkdownIt("commonmark").use(texmath_plugin, delimiters=delimiters)
     _assert_linear(md, unit, tail, 8000)
 
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    "unit",
+    [
+        pytest.param("\\[ a\n\n", id="paragraphs"),
+        pytest.param("- \\[ a\n\n", id="list-items"),
+    ],
+)
+def test_block_unclosed_is_linear(unit):
+    """Many ``\\[`` blocks that never close parse in linear time.
+
+    Each block opening tag searched the rest of the document for ``\\]``,
+    so the parse was quadratic in their number.
+    """
+    md = MarkdownIt("commonmark").use(texmath_plugin, delimiters="brackets")
+    _assert_linear(md, unit, "", 4000)
