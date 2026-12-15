@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Callable, Sequence
 import re
 from typing import TYPE_CHECKING
@@ -97,13 +98,36 @@ def amsmath_plugin(
     md.add_render_rule("amsmath", render_amsmath_block)
 
 
-# For each parser state, the closing tags known to be missing from the end of a block:
-# (closing tag, end line) -> the first line from which a search for it failed.
-# Without this, every unclosed opening tag re-scans the rest of the block,
-# which takes quadratic time on many unclosed environments.
-_MISSING_CLOSINGS: WeakKeyDictionary[StateBlock, dict[tuple[str, int], int]] = (
+RE_CLOSE = re.compile(r"\\end\{(" + "|".join(ENVIRONMENTS) + r")(\*?)\}$")
+
+# For each parser state: closing tag -> the sorted source lines that end with it.
+# Searching each opening line's block for its closing tag line by line takes
+# quadratic time on many unclosed environments, also inside nested containers,
+# where every level has its own block end.
+_CLOSING_LINES: WeakKeyDictionary[StateBlock, dict[str, list[int]]] = (
     WeakKeyDictionary()
 )
+
+
+def _closing_lines(state: StateBlock) -> dict[str, list[int]]:
+    """For each closing tag, the sorted lines whose text ends with it.
+
+    Whole source lines are matched, not the content after any container prefix:
+    the two agree, since no container prefix (indentation, ``>``, list, footnote,
+    field or definition markers) can reach into a trailing ``\\end{...}``.
+    """
+    index = _CLOSING_LINES.get(state)
+    if index is None:
+        index = {}
+        src = state.src
+        start = 0
+        for line, end in enumerate(state.eMarks):
+            text = src[start:end].rstrip()
+            if text.endswith("}") and (m := RE_CLOSE.search(text)):
+                index.setdefault(m.group(0), []).append(line)
+            start = end + 1
+        _CLOSING_LINES[state] = index
+    return index
 
 
 def amsmath_block(
@@ -130,32 +154,20 @@ def amsmath_block(
     numbered = match_open.group(2)
     closing = rf"\end{{{match_open.group(1)}{match_open.group(2)}}}"
 
-    # a search from an earlier line already found no closing tag before endLine
-    missing = _MISSING_CLOSINGS.setdefault(state, {})
-    if startLine >= missing.get((closing, endLine), endLine):
+    # a non-empty line with negative indent should stop the list:
+    # - \begin{align}
+    #  test
+    # (only the opening line is checked, as the closing tag is searched for below)
+    if state.sCount[startLine] < state.blkIndent:
         return False
 
-    # start looking for the closing tag, including the current line
-    nextLine = startLine - 1
-
-    while True:
-        nextLine += 1
-        if nextLine >= endLine:
-            # reached the end of the block without finding the closing tag
-            missing[(closing, endLine)] = startLine
-            return False
-
-        next_start = state.bMarks[nextLine] + state.tShift[nextLine]
-        next_end = state.eMarks[nextLine]
-        if next_start < first_end and state.sCount[nextLine] < state.blkIndent:
-            # non-empty line with negative indent should stop the list:
-            # - \begin{align}
-            #  test
-            return False
-
-        if state.src[next_start:next_end].rstrip().endswith(closing):
-            # found the closing tag
-            break
+    # the closing tag is on the first line from startLine that ends with it
+    lines = _closing_lines(state).get(closing, [])
+    i = bisect_left(lines, startLine)
+    if i == len(lines) or lines[i] >= endLine:
+        # no closing tag before the end of the block
+        return False
+    nextLine = lines[i]
 
     state.line = nextLine + 1
 

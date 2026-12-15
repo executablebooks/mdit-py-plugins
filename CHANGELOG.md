@@ -1,9 +1,5 @@
 # Change Log
 
-## Unreleased
-
-- 🐛 FIX: `amsmath` no longer takes quadratic time on many unclosed environments.
-
 ## 0.7.0 - 2026-11-10
 
 A security and bug-fix release.
