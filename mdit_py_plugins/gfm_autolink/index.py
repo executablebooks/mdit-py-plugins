@@ -54,6 +54,11 @@ from ._match import check_prev, match_any_email, match_http, match_www
 # position (the colon character).
 _PROTO_RE = re.compile(r"(?:^|.)(https?|mailto|xmpp)$", re.DOTALL)
 
+# How much of the pending text can hold a match: the longest protocol name
+# (``mailto``), the one character allowed in front of it, and a trailing
+# newline that ``$`` also matches before.
+_PROTO_SCAN = 8
+
 
 def gfm_autolink_plugin(md: MarkdownIt) -> None:
     """Enable the GFM autolink extension.
@@ -194,14 +199,15 @@ def _protocol_rule(state: StateInline, silent: bool) -> bool:
         return False
 
     pos = state.pos
-    remaining = state.src[pos : state.posMax]
 
     # Must start with ':' and have at least 3 more characters.
-    if len(remaining) < 4 or remaining[0] != ":":
+    if state.posMax - pos < 4 or state.src[pos] != ":":
         return False
 
-    # Back-scan pending text for a known protocol name.
-    m = _PROTO_RE.search(state.pending)
+    # Back-scan pending text for a known protocol name. Only its tail can hold
+    # one, and this rule runs at every ':', so searching all of the pending
+    # text is quadratic in the length of the paragraph.
+    m = _PROTO_RE.search(state.pending[-_PROTO_SCAN:])
     if m is None:
         return False
 
@@ -212,7 +218,7 @@ def _protocol_rule(state: StateInline, silent: bool) -> bool:
         return False
 
     # Combine back-scanned protocol with the remaining text.
-    combined = proto + remaining
+    combined = proto + state.src[pos : state.posMax]
 
     if proto in ("mailto", "xmpp"):
         result = match_any_email(combined, bscan_len + 1, proto)

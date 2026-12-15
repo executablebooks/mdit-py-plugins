@@ -47,6 +47,14 @@ def _autolink_delim(data: str, link_end: int) -> int:
             link_end = i
             break
 
+    # Parenthesis counts over ``data[:link_end]``, taken once and then kept in
+    # step as ``link_end`` moves back: only the branch below drops a ``)``, and
+    # no branch drops a ``(`` (it is not in ``_LINK_END_ASSORTMENT``, so it ends
+    # the loop). Recounting the prefix on every step is quadratic in the length
+    # of a trailing ``)`` run.
+    num_open = data.count("(", 0, link_end)
+    num_close = data.count(")", 0, link_end)
+
     while link_end > 0:
         cclose = data[link_end - 1]
 
@@ -63,10 +71,9 @@ def _autolink_delim(data: str, link_end: int) -> int:
             else:
                 link_end -= 1
         elif copen is not None:
-            opening = data[:link_end].count(copen)
-            closing = data[:link_end].count(cclose)
-            if closing <= opening:
+            if num_close <= num_open:
                 break
+            num_close -= 1
             link_end -= 1
         else:
             break
