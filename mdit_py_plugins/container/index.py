@@ -127,7 +127,9 @@ def container_plugin(
                 #  test
                 break
 
-            if marker_char != state.src[start]:
+            # an empty last line, such as `>` closing a blockquote,
+            # starts at the end of the source
+            if start >= maximum or marker_char != state.src[start]:
                 continue
 
             if is_code_block(state, nextLine):
