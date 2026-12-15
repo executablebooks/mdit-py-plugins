@@ -101,6 +101,8 @@ def _make_anchors_func(
                     # An empty id="" is invalid HTML, so treat a generated empty
                     # slug like an empty explicit ID: the heading gets no anchor
                     # (and no permalink, which would point at "#").
+                    # An explicit empty ID (e.g. ``{id=""}``) is dropped as well.
+                    token.attrs.pop("id", None)
                     continue
                 slug = unique_slug(generated, slugs)
                 token.attrSet("id", slug)
