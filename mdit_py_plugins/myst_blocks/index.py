@@ -47,7 +47,7 @@ def line_comment(state: StateBlock, startLine: int, endLine: int, silent: bool) 
     pos = state.bMarks[startLine] + state.tShift[startLine]
     maximum = state.eMarks[startLine]
 
-    if state.src[pos] != "%":
+    if pos >= maximum or state.src[pos] != "%":
         return False
 
     if silent:
@@ -81,6 +81,9 @@ def block_break(state: StateBlock, startLine: int, endLine: int, silent: bool) -
 
     pos = state.bMarks[startLine] + state.tShift[startLine]
     maximum = state.eMarks[startLine]
+
+    if pos >= maximum:
+        return False
 
     marker = state.src[pos]
     pos += 1

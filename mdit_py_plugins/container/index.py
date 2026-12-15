@@ -79,7 +79,7 @@ def container_plugin(
 
         # Check out the first character quickly,
         # this should filter out most of non-containers
-        if marker_char != state.src[start]:
+        if start >= maximum or marker_char != state.src[start]:
             return False
 
         # Check out the rest of the marker string
