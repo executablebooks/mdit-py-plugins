@@ -82,3 +82,52 @@ def test_empty_last_line_in_blockquote(source, content):
         f'<blockquote>\n<pre><code class="block-name" >{content}</code></pre>\n'
         "</blockquote>\n"
     )
+
+
+def test_empty_last_line_in_list_in_blockquote():
+    """An empty last line in a list item inside a blockquote does not raise.
+
+    Inside a list item, the item's indent is stripped from the fence content,
+    and reading that line as content went past the end of the source.
+    """
+    md = MarkdownIt("commonmark").use(colon_fence_plugin)
+    assert md.render("> - :::name\n>") == (
+        "<blockquote>\n<ul>\n<li>\n"
+        '<pre><code class="block-name" ></code></pre>\n'
+        "</li>\n</ul>\n</blockquote>\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "source,line_map,content",
+    [
+        ("> X\n>", [0, 2], ""),
+        ("> X\n> ", [0, 2], ""),
+        ("> X\n>  ", [0, 2], " "),
+        ("> X\n>\t", [0, 2], "\t"),
+        ("> X\n>\n>", [0, 3], "\n"),
+        ("> X\n> x\n>", [0, 3], "x\n"),
+        ("> X\n>  \n>", [0, 3], " \n"),
+        ("> X\n>     code\n>", [0, 3], "    code\n"),
+        ("> - X\n>", [0, 2], ""),
+        ("> - X\n>    ", [0, 2], " "),
+        ("> - X\n>   x\n>", [0, 3], "x\n"),
+        ("> - X\n>\n>", [0, 3], "\n"),
+        ("> - X\n>\ty\n>", [0, 3], "y\n"),
+        ("> 1. X\n>    y\n>", [0, 3], "y\n"),
+        ("> > X\n> >", [0, 2], ""),
+        ("> > - X\n> >", [0, 2], ""),
+        ("- > X\n  >", [0, 2], ""),
+        ("- > - X\n  >", [0, 2], ""),
+    ],
+)
+def test_empty_last_line_matches_markdown_it(source, line_map, content):
+    """An unclosed colon fence ending at an empty last line keeps that line,
+    with the lines and content of markdown-it's backtick fence for the same input
+    (measured on markdown-it 15.1.0).
+    """
+    md = MarkdownIt("commonmark").use(colon_fence_plugin)
+    [token] = [
+        t for t in md.parse(source.replace("X", ":::name")) if t.type == "colon_fence"
+    ]
+    assert (token.map, token.content) == (line_map, content)
