@@ -534,6 +534,25 @@ def test_doc_id_is_escaped(doc_id: str, ident: str) -> None:
     )
 
 
+def test_doc_id_is_escaped_for_overriding_renderers() -> None:
+    """A replacement renderer that keeps the default anchor name rule is covered too.
+
+    Replacing ``footnote_ref``, ``footnote_open`` or ``footnote_anchor`` is how
+    markdown-it-footnote documents customising the output, and such a renderer
+    interpolates the name as it gets it, so the name must already be escaped.
+    """
+    md = MarkdownIt().use(footnote_plugin)
+
+    def footnote_ref(self, tokens, idx, options, env):
+        ident = self.rules["footnote_anchor_name"](tokens, idx, options, env)
+        return f'<a href="#fn{ident}">*</a>'
+
+    md.add_render_rule("footnote_ref", footnote_ref)
+    text = md.render("r[^a]\n\n[^a]: n\n", {"docId": '"><img src=x>'})
+    assert "<img" not in text
+    assert '<a href="#fn-&quot;&gt;&lt;img src=x&gt;-1">*</a>' in text
+
+
 @pytest.mark.parametrize("line,title,input,expected", read_fixture_file(FIXTURE_PATH))
 def test_all(line, title, input, expected):
     md = MarkdownIt().use(

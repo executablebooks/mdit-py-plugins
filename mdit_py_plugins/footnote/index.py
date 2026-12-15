@@ -408,6 +408,12 @@ def render_footnote_anchor_name(
     options: OptionsDict,
     env: EnvType,
 ) -> str:
+    """Return the anchor name of a footnote, prefixed with ``-{env["docId"]}-`` if set.
+
+    The returned name is placed inside double-quoted ``id`` and ``href`` attributes
+    by the footnote renderers, so a replacement for this rule must return text
+    that is safe there (for example by passing ``env["docId"]`` through ``escapeHtml``).
+    """
     n = str(tokens[idx].meta["id"] + 1)
     prefix = ""
 
