@@ -218,13 +218,9 @@ def math_inline_dollar(
             except IndexError:
                 return False
 
-        if not allow_digits:
-            # digit not allowed straight before opening $
-            try:
-                if state.src[state.pos - 1].isdigit():
-                    return False
-            except IndexError:
-                pass
+        # digit not allowed straight before opening $
+        if not allow_digits and state.pos > 0 and state.src[state.pos - 1].isdigit():
+            return False
 
         if is_escaped(state, state.pos):
             return False
