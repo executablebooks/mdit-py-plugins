@@ -88,6 +88,7 @@ def attrs_plugin(
                 _attr_inline_rule,
                 after=after,
                 allowed=None if allowed is None else set(allowed),
+                last_opening=[],
             ),
         )
 
@@ -190,12 +191,40 @@ def _span_rule(
     return True
 
 
+def _find_opening_of_last(
+    tokens: Sequence[Token], last_opening: list[tuple[Token, int, Token]]
+) -> int | None:
+    """Find the opening token index for the last token, if it is closing.
+
+    Each attribute group after a closing token would otherwise walk back
+    over the whole element again, which is quadratic for an element
+    with many tokens followed by many groups,
+    so the last opening found is kept in ``last_opening``,
+    as (closing token, opening token index, opening token),
+    and reused while that closing token is still the last token.
+    """
+    closing = tokens[-1]
+    if last_opening:
+        cached_closing, index, opening = last_opening[0]
+        if (
+            cached_closing is closing
+            and index < len(tokens)
+            and tokens[index] is opening
+        ):
+            return index
+    found = _find_opening(tokens, len(tokens) - 1)
+    if found is not None and closing.nesting == -1:
+        last_opening[:] = [(closing, found, tokens[found])]
+    return found
+
+
 def _attr_inline_rule(
     state: StateInline,
     silent: bool,
     after: Sequence[str],
     *,
     allowed: set[str] | None = None,
+    last_opening: list[tuple[Token, int, Token]] | None = None,
 ) -> bool:
     # cheapest checks first: reading `state.pending` may join the text
     # accumulated so far, which is not linear on every Python (PyPy)
@@ -209,7 +238,11 @@ def _attr_inline_rule(
         end_pos, attrs = parse(state.src, start=state.pos)
     except ParseError:
         return False
-    token_index = _find_opening(state.tokens, len(state.tokens) - 1)
+    token_index = (
+        _find_opening(state.tokens, len(state.tokens) - 1)
+        if last_opening is None
+        else _find_opening_of_last(state.tokens, last_opening)
+    )
     if token_index is None:
         return False
     state.pos = end_pos + 1

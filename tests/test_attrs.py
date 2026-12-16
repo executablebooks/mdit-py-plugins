@@ -546,3 +546,30 @@ def test_inline_attrs_parse_is_linear(make):
     """
     md = MarkdownIt("commonmark").use(attrs_plugin, spans=True)
     _assert_linear(md.render, make, 8_000)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    "make",
+    [
+        pytest.param(lambda n: "[" + "*a* " * n + "](u)" + "{#b}" * n, id="link"),
+        pytest.param(lambda n: "[" + "*a* " * n + "]{.a}" + "{#b}" * n, id="span"),
+    ],
+)
+def test_attrs_groups_after_long_element_is_linear(make):
+    """Many attribute groups after an element with many tokens parse in linear time.
+
+    Each group walked back over the element's tokens to find its opening token,
+    so the parse was quadratic (seconds at tens of kilobytes).
+    """
+    md = MarkdownIt("commonmark").use(attrs_plugin, spans=True)
+    _assert_linear(md.render, make, 1_000)
+
+
+def test_attrs_groups_after_element_merge():
+    """Successive groups after the same element all apply to its opening token."""
+    md = MarkdownIt("commonmark").use(attrs_plugin, spans=True)
+    assert md.render("[*a* b](u){#x}{.c}{#y}{.d} [e](v){.f}") == (
+        '<p><a href="u" id="y" class="c d"><em>a</em> b</a> '
+        '<a href="v" class="f">e</a></p>\n'
+    )
