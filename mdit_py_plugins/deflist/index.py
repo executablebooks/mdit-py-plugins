@@ -75,7 +75,12 @@ def deflist_plugin(md: MarkdownIt) -> None:
             # quirk: validation mode validates a dd block only, not a whole deflist
             if state.ddIndent < 0:
                 return False
-            return skipMarker(state, startLine) >= 0
+            # a marker indented at least as far as the definition content
+            # is a lazy paragraph continuation, not a new definition
+            return (
+                skipMarker(state, startLine) >= 0
+                and state.sCount[startLine] < state.blkIndent
+            )
 
         nextLine = startLine + 1
         if nextLine >= endLine:
