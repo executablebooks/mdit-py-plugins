@@ -20,6 +20,9 @@ Three probe shapes cover the sinks:
   no ``<`` for the first probe to catch; escaped, ``onxss="`` disappears.
 - attribute keys and values for ``attrs``, where the injection is the
   attribute itself: ``on*`` keys, and ``javascript:`` URLs in ``href``.
+
+A case can also carry its probe in ``env`` instead of the Markdown source,
+for a renderer that reads application data (``footnote`` and ``env["docId"]``).
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ import pytest
 from mdit_py_plugins.attrs import attrs_block_plugin, attrs_plugin
 from mdit_py_plugins.colon_fence import colon_fence_plugin
 from mdit_py_plugins.dollarmath import dollarmath_plugin
+from mdit_py_plugins.footnote import footnote_plugin
 from mdit_py_plugins.myst_blocks import myst_block_plugin
 from mdit_py_plugins.tasklists import tasklists_plugin
 from mdit_py_plugins.texmath import texmath_plugin
@@ -55,6 +59,8 @@ class Case:
     marker: str
     reached: str
     """Text in the output showing the probe reached the plugin's renderer."""
+    env: dict[str, str] | None = None
+    """Render env, for a probe that is application data rather than source."""
 
 
 _CASES = [
@@ -116,6 +122,22 @@ _CASES = [
         f" {_TAG_ESCAPED}</label>",
     ),
     Case(
+        "footnote-doc-id",
+        lambda md: md.use(footnote_plugin),
+        "r[^a]\n\n[^a]: n\n",
+        _TAG_MARKER,
+        f'<a href="#fn-{_TAG_ESCAPED}-1" id="fnref-{_TAG_ESCAPED}-1">',
+        {"docId": _TAG},
+    ),
+    Case(
+        "footnote-doc-id-quote",
+        lambda md: md.use(footnote_plugin),
+        "r[^a]\n\n[^a]: n\n",
+        _QUOTE_MARKER,
+        '<a href="#fn-a&quot; onxss=&quot;1-1" id="fnref-a&quot; onxss=&quot;1-1">',
+        {"docId": _QUOTE},
+    ),
+    Case(
         "attrs-span-event",
         lambda md: md.use(attrs_plugin, spans=True),
         '[click]{onxss="alert(1)"}\n',
@@ -156,7 +178,7 @@ def _md() -> MarkdownIt:
 def test_plugin_escapes_injection(case: Case) -> None:
     md = _md()
     case.configure(md)
-    out = md.render(case.payload)
+    out = md.render(case.payload, case.env)
     assert case.marker not in out, (
         f"{case.id} emitted {case.marker!r} unescaped: {out!r}"
     )
