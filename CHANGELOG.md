@@ -1,5 +1,10 @@
 # Change Log
 
+## Unreleased
+
+- 🐛 FIX: Include the closing line in the source map of `amsmath` blocks.
+  Single-line environments now span one line instead of zero.
+
 ## 0.7.0 - 2026-11-10
 
 A security and bug-fix release.
