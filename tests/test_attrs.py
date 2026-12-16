@@ -1,6 +1,11 @@
+from collections.abc import Callable
+import gc
 from pathlib import Path
+import sys
+import time
 
 from markdown_it import MarkdownIt
+from markdown_it import __version__ as mdit_version
 from markdown_it.utils import read_fixture_file
 import pytest
 
@@ -310,7 +315,9 @@ class _ScanCountingStr(str):
     """A string that counts the characters its scanning methods could visit.
 
     Slicing counts the length of the slice;
-    the substring and search methods count the whole string (an upper bound).
+    ``find`` counts the characters from where it starts to the end of its match,
+    or to where it stops;
+    the other substring and search methods count the whole string (an upper bound).
     """
 
     scanned = 0
@@ -324,9 +331,11 @@ class _ScanCountingStr(str):
         _ScanCountingStr.scanned += len(self)
         return super().__contains__(key)
 
-    def find(self, *args):
-        _ScanCountingStr.scanned += len(self)
-        return super().find(*args)
+    def find(self, sub, start=None, end=None):
+        result = super().find(sub, start, end)
+        start, end, _ = slice(start, end).indices(len(self))
+        _ScanCountingStr.scanned += (result + len(sub) if result >= 0 else end) - start
+        return result
 
     def rfind(self, *args):
         _ScanCountingStr.scanned += len(self)
@@ -370,3 +379,170 @@ def test_comment_brace_scan_is_linear(n, tail, accepted):
         with pytest.raises(ParseError, match="not terminated"):
             parse(text)
     assert _ScanCountingStr.scanned <= 10 * len(text)
+
+
+@pytest.mark.parametrize(
+    "text,start,end,expected",
+    [
+        pytest.param(
+            "ab{.a #b c=d}xy", 2, None, (12, {"id": "b", "c": "d", "class": "a"})
+        ),
+        pytest.param("{.a}{.b}", 4, None, (7, {"class": "b"})),
+        pytest.param("x{.a}y}", 1, 5, (4, {"class": "a"})),
+        # a `%` at or after `end` does not close the comment,
+        # so its next `}` ends it, and the attributes
+        pytest.param("x{%a}b%}", 1, 6, (4, {})),
+        pytest.param("x{%a}b%}", 1, None, (7, {})),
+        # a `%` found ahead of one `}` in a comment is looked up again
+        # once it has been passed: here no `%` follows the second comment's `}`
+        pytest.param("{%a}%%b}c}", 0, None, (7, {})),
+    ],
+)
+def test_parse_at_offset(text, start, end, expected):
+    """``start`` and ``end`` read the attributes in place, as from a slice."""
+    assert parse(text, start=start, end=end) == expected
+    end_pos, attrs = parse(text[start:end])
+    assert (start + end_pos, attrs) == expected
+
+
+@pytest.mark.parametrize(
+    "text,start,end,pos",
+    [
+        pytest.param("ab{.a", 2, None, 5, id="unterminated"),
+        pytest.param("ab{.a}", 2, 5, 5, id="end-before-close"),
+        pytest.param("ab.a}", 2, None, 2, id="no-open"),
+        pytest.param("ab{.a!}", 2, None, 5, id="bad-char"),
+    ],
+)
+def test_parse_at_offset_error_position(text, start, end, pos):
+    """A ``ParseError`` position is an index in the whole string."""
+    with pytest.raises(ParseError) as exc_info:
+        parse(text, start=start, end=end)
+    assert exc_info.value.pos == pos
+
+
+@pytest.mark.parametrize("start,end", [(-1, None), (0, -1)])
+def test_parse_negative_offset(start, end):
+    """Negative offsets are rejected, rather than wrapping around the string."""
+    with pytest.raises(ValueError, match="must not be negative"):
+        parse("ab}{.c", start=start, end=end)
+
+
+def test_block_attrs_stop_at_line_end():
+    """A block attribute line is parsed to its own end only.
+
+    A comment left open on the line must not run on into the next lines,
+    where a `%` would close it and the attributes after it would leak onto the block.
+    """
+    md = MarkdownIt("commonmark").use(attrs_block_plugin)
+    assert md.render("{%a}\n% k=v}\np\n") == "<p>% k=v}\np</p>\n"
+
+
+@pytest.mark.parametrize(
+    "attrs", ["{.a %c%}", "{.a %c}%}", "{.a %c}}%}"], ids=["comment", "brace", "braces"]
+)
+@pytest.mark.parametrize(
+    "rest",
+    [
+        pytest.param("x" * 10_000, id="text"),
+        pytest.param("}" * 10_000, id="braces"),
+        pytest.param("%" * 10_000, id="percents"),
+    ],
+)
+def test_parse_at_offset_reads_in_place(attrs, rest):
+    """Parsing at an offset reads only the attributes, not the rest of the string.
+
+    Copying or searching the rest of the string at each call is quadratic
+    for a caller that parses at many offsets of one long text.
+    A `}` in a comment looks ahead only to the `%` that closes the comment.
+    """
+    text = _ScanCountingStr("ab" + attrs + rest)
+    _ScanCountingStr.scanned = 0
+    assert parse(text, start=2) == (len(attrs) + 1, {"class": "a"})
+    assert _ScanCountingStr.scanned <= 2 * len(attrs)
+
+
+def _render_seconds(render: Callable[[str], object], source: str) -> float:
+    """Time one render in CPU seconds, with the garbage collector and tracer paused.
+
+    CPU time rather than wall time, so other processes on a busy machine do not count;
+    with no tracer (``pytest --cov`` sets one), so it does not inflate the times.
+    """
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    tracer = sys.gettrace()
+    sys.settrace(None)
+    try:
+        start = time.process_time()
+        render(source)
+        return time.process_time() - start
+    finally:
+        sys.settrace(tracer)
+        if gc_was_enabled:
+            gc.enable()
+
+
+def _assert_linear(
+    render: Callable[[str], object], make: Callable[[int], str], n: int
+) -> None:
+    """Assert that rendering ``make(4 * n)`` takes less than 8 times ``make(n)``.
+
+    The check compares two sizes instead of asserting a time budget,
+    so it does not depend on how fast the machine is:
+    four times the input takes about 4x as long when parsing is linear,
+    and about 16x when it is quadratic.
+    The two sizes are timed in alternation and the fastest of each kept,
+    stopping once the ratio holds or the renders have taken 15 seconds in all,
+    so one slow sample (a busy machine) does not fail the test,
+    while a quadratic parse is slow on every sample.
+    The small input is rendered once untimed first,
+    so a JIT's warm-up (PyPy) does not inflate its time and hide a quadratic.
+    """
+    small_source, large_source = make(n), make(4 * n)
+    render(small_source)
+    small = large = float("inf")
+    spent = 0.0
+    for _ in range(20):
+        small_sample = _render_seconds(render, small_source)
+        large_sample = _render_seconds(render, large_source)
+        small, large = min(small, small_sample), min(large, large_sample)
+        spent += small_sample + large_sample
+        if large < 8 * small or spent > 15:
+            break
+    assert large < 8 * small, (
+        f"{len(small_source)} -> {len(large_source)} characters: "
+        f"{small:.4f}s -> {large:.4f}s ({large / small:.1f}x); "
+        "the attributes parse is super-linear"
+    )
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    "make",
+    [
+        pytest.param(lambda n: "[x]{.c}" * n, id="spans"),
+        pytest.param(
+            lambda n: "[x] " * n,
+            id="span-labels",
+            # every `[x]` is left as text, which markdown-it-py itself
+            # accumulated in quadratic time before 4.3.0
+            marks=pytest.mark.skipif(
+                tuple(int(part) for part in mdit_version.split(".")[:2]) < (4, 3),
+                reason="markdown-it-py < 4.3.0 is quadratic on this input",
+            ),
+        ),
+        pytest.param(lambda n: "[x]{.c " * n, id="spans-unclosed"),
+        pytest.param(lambda n: "[a](b){.c}" * n, id="links"),
+        pytest.param(lambda n: "![a](b){" * n, id="images-open-brace"),
+        pytest.param(lambda n: "`a`{.c}" * n, id="code"),
+        pytest.param(lambda n: "[x]{.a}" + "{#b}" * n, id="groups"),
+    ],
+)
+def test_inline_attrs_parse_is_linear(make):
+    """Many inline attribute groups (or candidates) in a paragraph parse in linear time.
+
+    Each one copied the rest of the paragraph to parse it,
+    so a paragraph of them parsed in quadratic time (seconds at hundreds of kilobytes).
+    """
+    md = MarkdownIt("commonmark").use(attrs_plugin, spans=True)
+    _assert_linear(md.render, make, 8_000)

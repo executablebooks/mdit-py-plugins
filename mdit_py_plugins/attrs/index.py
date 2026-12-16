@@ -166,12 +166,16 @@ def _span_rule(
     if pos >= maximum:
         return False
 
+    if state.src[pos] != "{":
+        return False
+
     try:
-        new_pos, attrs = parse(state.src[pos:])
+        # read in place: copying the rest of the source at each span is quadratic
+        end_pos, attrs = parse(state.src, start=pos)
     except ParseError:
         return False
 
-    pos += new_pos + 1
+    pos = end_pos + 1
 
     if not silent:
         state.pos = labelStart
@@ -193,19 +197,22 @@ def _attr_inline_rule(
     *,
     allowed: set[str] | None = None,
 ) -> bool:
-    if state.pending or not state.tokens:
+    # cheapest checks first: reading `state.pending` may join the text
+    # accumulated so far, which is not linear on every Python (PyPy)
+    if state.src[state.pos] != "{" or not state.tokens:
         return False
     token = state.tokens[-1]
-    if token.type not in after:
+    if token.type not in after or state.pending:
         return False
     try:
-        new_pos, attrs = parse(state.src[state.pos :])
+        # read in place: copying the rest of the source at each group is quadratic
+        end_pos, attrs = parse(state.src, start=state.pos)
     except ParseError:
         return False
     token_index = _find_opening(state.tokens, len(state.tokens) - 1)
     if token_index is None:
         return False
-    state.pos += new_pos + 1
+    state.pos = end_pos + 1
     if not silent:
         attr_token = state.tokens[token_index]
         if "class" in attrs and "class" in attr_token.attrs:
@@ -242,7 +249,7 @@ def _attr_block_rule(
         return False
 
     try:
-        _new_pos, attrs = parse(state.src[pos:maximum])
+        _end_pos, attrs = parse(state.src, start=pos, end=maximum)
     except ParseError:
         return False
 
