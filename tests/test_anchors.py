@@ -86,6 +86,11 @@ def test_explicit_heading_id_does_not_call_slug_function() -> None:
             ["title", "title-1"],
             id="empty-id-not-reserved",
         ),
+        pytest.param(
+            "{#a-1}\n# X\n\n# a\n# a",
+            ["a-1", "a", "a-2"],
+            id="generated-skips-explicit-suffix",
+        ),
     ],
 )
 def test_explicit_heading_id_edge_cases(source: str, expected_ids: list[str]) -> None:
@@ -93,7 +98,8 @@ def test_explicit_heading_id_edge_cases(source: str, expected_ids: list[str]) ->
 
     An explicit ID outside the selected levels is still reserved,
     duplicate explicit IDs are kept as written (no error is raised),
-    and an empty ID (invalid in HTML) is treated as absent.
+    an empty ID (invalid in HTML) is treated as absent,
+    and a generated suffix skips one that an explicit ID already took.
     """
     md = (
         MarkdownIt("commonmark")
@@ -113,6 +119,43 @@ def test_explicit_heading_id_plugin_order() -> None:
     """The explicit ID is kept whichever plugin is loaded first."""
     md = MarkdownIt("commonmark").use(anchors_plugin).use(attrs_block_plugin)
     assert md.render("{#custom}\n# Heading") == '<h1 id="custom">Heading</h1>\n'
+
+
+@pytest.mark.parametrize(
+    "source, expected_ids",
+    [
+        pytest.param("## ???", [None], id="no-slugable-chars"),
+        pytest.param("## ???\n\n## ???", [None, None], id="no-slugable-chars-twice"),
+        pytest.param(
+            "## ???\n\n## Real", [None, "real"], id="following-heading-unaffected"
+        ),
+        pytest.param('{id=""}\n## ???', [None], id="explicit-empty-id-dropped"),
+    ],
+)
+def test_empty_generated_slug_gets_no_id(
+    source: str, expected_ids: list[str | None]
+) -> None:
+    """A generated empty slug is treated like an empty explicit ID: no id at all.
+
+    A heading whose title has no slug-able characters (e.g. ``## ???``)
+    would otherwise get an invalid empty ``id=""`` attribute, and with
+    ``permalink=True`` a link pointing at ``#``.
+    An explicit empty ID on such a heading is dropped as well.
+    """
+    md = (
+        MarkdownIt("commonmark")
+        .use(attrs_block_plugin)
+        .use(anchors_plugin, permalink=True)
+    )
+    tokens = md.parse(source)
+    assert [
+        token.attrGet("id") for token in tokens if token.type == "heading_open"
+    ] == expected_ids
+    rendered = md.renderer.render(tokens, md.options, {})
+    assert 'id=""' not in rendered
+    assert 'href="#"' not in rendered
+    expected_anchors = sum(1 for i in expected_ids if i is not None)
+    assert rendered.count('class="header-anchor"') == expected_anchors
 
 
 @pytest.mark.parametrize(
