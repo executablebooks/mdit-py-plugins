@@ -86,6 +86,11 @@ def test_explicit_heading_id_does_not_call_slug_function() -> None:
             ["title", "title-1"],
             id="empty-id-not-reserved",
         ),
+        pytest.param(
+            "{#a-1}\n# X\n\n# a\n# a",
+            ["a-1", "a", "a-2"],
+            id="generated-skips-explicit-suffix",
+        ),
     ],
 )
 def test_explicit_heading_id_edge_cases(source: str, expected_ids: list[str]) -> None:
@@ -93,7 +98,8 @@ def test_explicit_heading_id_edge_cases(source: str, expected_ids: list[str]) ->
 
     An explicit ID outside the selected levels is still reserved,
     duplicate explicit IDs are kept as written (no error is raised),
-    and an empty ID (invalid in HTML) is treated as absent.
+    an empty ID (invalid in HTML) is treated as absent,
+    and a generated suffix skips one that an explicit ID already took.
     """
     md = (
         MarkdownIt("commonmark")

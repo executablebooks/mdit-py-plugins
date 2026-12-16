@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+import gc
 import time
 
 from markdown_it import MarkdownIt
@@ -162,3 +163,68 @@ def test_plugin_is_redos_safe(case: Case) -> None:
             f"{case.id} took {elapsed:.3f}s on a {_RUN}x{filler!r} run; "
             "likely catastrophic backtracking (ReDoS)"
         )
+
+
+# Plugins that post-process the whole token stream can also go quadratic when a
+# construct is *repeated* many times, rather than when one construct holds a long run.
+_REPEATED_CASES = [
+    Case(
+        "anchors-duplicate-headings",
+        lambda md: md.use(anchors_plugin),
+        lambda line: line * _REPEATS,
+    ),
+    Case(
+        "tasklists-long-list",
+        lambda md: md.use(tasklists_plugin),
+        lambda line: line * _REPEATS,
+    ),
+]
+_REPEATED_LINES = {
+    "anchors-duplicate-headings": "# a\n",
+    "tasklists-long-list": "- [ ] a\n",
+}
+_REPEATS = 1_000
+# growing the input 4x makes linear work ~4x and quadratic work ~16x slower
+_SCALE_LIMIT = 8
+
+
+def _scaling_ratio(md: MarkdownIt, small: str, large: str) -> float:
+    """Return the best render time of ``large`` over the best render time of ``small``.
+
+    The two renders alternate, with the garbage collector paused, and the best of
+    ten rounds is kept, so load and warm-up noise affect both sides alike.
+    """
+    md.render(small)  # warm up (e.g. PyPy's JIT)
+    best_small = best_large = float("inf")
+    gc_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for _ in range(10):
+            start = time.perf_counter()
+            md.render(small)
+            best_small = min(best_small, time.perf_counter() - start)
+            start = time.perf_counter()
+            md.render(large)
+            best_large = min(best_large, time.perf_counter() - start)
+    finally:
+        if gc_enabled:
+            gc.enable()
+    return best_large / best_small
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.parametrize("case", _REPEATED_CASES, ids=lambda case: case.id)
+def test_plugin_is_linear_in_repeats(case: Case) -> None:
+    """The plugin's cost grows linearly with the number of repeated lines.
+
+    The test compares the plugin with itself at two input sizes,
+    so a constant slowdown (a slower machine, coverage tracing) cancels out.
+    """
+    md = MarkdownIt("commonmark")
+    case.configure(md)
+    line = _REPEATED_LINES[case.id]
+    ratio = _scaling_ratio(md, case.payload(line), case.payload(line * 4))
+    assert ratio < _SCALE_LIMIT, (
+        f"{case.id}: {4 * _REPEATS} repeats took {ratio:.1f}x as long as "
+        f"{_REPEATS}; likely quadratic"
+    )
