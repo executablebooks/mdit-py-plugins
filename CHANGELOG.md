@@ -1,5 +1,119 @@
 # Change Log
 
+## 0.8.0 - 2026-12-16
+
+A security and bug-fix release.
+It fixes inputs that took quadratic time to parse in `gfm_autolink` (and so `gfm_plugin`), `amsmath`, `attrs`, `texmath`,
+`anchors_plugin` and `tasklists_plugin`,
+escapes `env["docId"]` in footnote ids and links,
+and fixes an `IndexError` that several block plugins raised when the source ends with an empty quoted line,
+which MyST-Parser's default parser reached (`> % comment` followed by a line holding only `>`).
+Several fixes change rendered output: see **Upgrade notes** below.
+The release still requires markdown-it-py >= 3.0; markdown-it-py 4.4.0 has security fixes of its own, so upgrade it too.
+It supports Python 3.10 to 3.15, and it is the last minor release to support Python 3.10,
+which reached its end of life in October 2026; the next minor release will require Python 3.11 or later.
+
+### Upgrade notes
+
+- **`tasklists`: the checkbox is rendered after a tab** ([#172](https://github.com/executablebooks/mdit-py-plugins/pull/172)).
+  An item such as `- [ ]` followed by a tab (or a form feed, or with its text on the next line) was a task item without its checkbox:
+  it rendered `<li class="task-list-item">` followed by the text, and with `label=True, label_after=True` a stray ` id="task-item-…">` text.
+  It now renders the checkbox, as `- [ ] text` does.
+- **`anchors_plugin`: a heading with no slug-able characters gets no id** ([#176](https://github.com/executablebooks/mdit-py-plugins/pull/176)).
+  `# ???` gave `<h1 id="">???</h1>` (and with `permalink=True` a link to `#`); it now gives `<h1>???</h1>`, with no permalink.
+  Such headings no longer take the `-1`, `-2`, … suffixes, so `# ?`, `# ?`, `# -1` gave the ids `""`, `-1`, `-1-1` and now give none, none and `-1`.
+  An explicit empty id (`{id=""}`) on such a heading is dropped too.
+- **`deflist`: an indented `:` line keeps its line break** ([#182](https://github.com/executablebooks/mdit-py-plugins/pull/182)), as in markdown-it-deflist 3.0.1.
+  A line starting with `:` or `~` that is indented two or more columns past the `:` (or `~`) of its definition, and continues a paragraph there, lost its line break:
+  `Term`, `: Definition`, `continued`, `    : not a new definition` gave `<dd>Definition\ncontinued: not a new definition</dd>`
+  and now gives `<dd>Definition\ncontinued\n: not a new definition</dd>`;
+  a definition holding a quote (`   : > computer company`) followed by `     : red fruit` now continues the quote's paragraph.
+  Directly below `: Definition`, such a line still makes `Definition` the term of a nested definition list, as before.
+- **`field_list`: `\:` escapes a colon in a field name** ([#187](https://github.com/executablebooks/mdit-py-plugins/pull/187)), as in reStructuredText.
+  `:Input\: units: seconds` gave the field `Input\` with the body `units: seconds`; it is now the field `Input: units` with the body `seconds`.
+  A line whose only colon is escaped is no longer a field: `:name\: body` gave the field `name\`,
+  and is now the paragraph `:name: body`, or, after a field, a continuation of that field's body.
+- **`dollarmath`: math at the start of inline text** ([#174](https://github.com/executablebooks/mdit-py-plugins/pull/174)).
+  Inline math at the start of a paragraph, heading or table cell was left as text when that text ended with a backslash (`$a$ x\`),
+  and, with `allow_digits=False`, when it ended with a digit (`$a$ costs 5`); it is now math.
+- **`amsmath`: the token `map` includes the closing line** ([#196](https://github.com/executablebooks/mdit-py-plugins/pull/196)).
+  This changes only the token stream: `map[1]` is one larger and the HTML is unchanged.
+  The `map` now ends after the closing line (end-exclusive), as markdown-it's own block tokens do,
+  so a one-line environment spans one line instead of zero (`[0, 0]` is now `[0, 1]`).
+- **`footnote`: `env["docId"]` is escaped** ([#190](https://github.com/executablebooks/mdit-py-plugins/pull/190)).
+  A `docId` holding `&`, `<`, `>` or `"` now appears entity-escaped in the footnote ids and links; a `docId` without them renders as before.
+- **Plugin internals** ([#193](https://github.com/executablebooks/mdit-py-plugins/pull/193), [#194](https://github.com/executablebooks/mdit-py-plugins/pull/194), [#197](https://github.com/executablebooks/mdit-py-plugins/pull/197), [#179](https://github.com/executablebooks/mdit-py-plugins/pull/179)), for code that calls them directly.
+  `mdit_py_plugins.attrs.parse.parse` takes keyword-only `start` and `end` arguments (see **New**); called without them it behaves as before.
+  `mdit_py_plugins.texmath.index.applyRule` now returns a match whose positions index the whole source, not the text from `begin`,
+  the built-in patterns in `texmath.index.rules` no longer start with `^`, and the `brackets` rules and the `gitlab` inline rule have a new `close` key,
+  and a custom rule passed to `make_inline_func` or `make_block_func` works with or without a leading `^` or `\A`;
+  a custom pattern that looks before its opening tag (a lookbehind, or a `^` anywhere but at the start) now sees the source there.
+  `anchors.index.unique_slug` takes an optional third argument.
+  The private `gfm_autolink._match.match_www` is gone.
+
+### 🔒 Security
+
+Times below are CPU seconds for 0.7.0 with markdown-it-py 4.4.0 on CPython 3.13.
+MyST-Parser reaches the `gfm_autolink`, `amsmath` and `attrs` entries through its `gfm_autolink`, `amsmath`, `attrs_inline` and `attrs_block` extensions.
+With 0.8.0 each of these inputs takes under a second, and four times the input takes about four times as long, where 0.7.0 took ten to eighteen times as long.
+The output is unchanged unless the entry says otherwise.
+
+- 🔒 FIX: `gfm_autolink` (also used by `gfm_plugin`): quadratic time on runs of `:` (16 KB took about 3 s) and of `)` after a URL (64 KB took about 3 s),
+  thanks to [@Juanna470](https://github.com/Juanna470) ([#185](https://github.com/executablebooks/mdit-py-plugins/pull/185)),
+  and on further shapes found while reviewing it ([#193](https://github.com/executablebooks/mdit-py-plugins/pull/193)):
+  `www.` text inside a host name that fails on an underscore (`"www.a_" * n`, 48 KB took about 23 s),
+  `www.` URLs joined by `*` or `_` inside a link label, closed or not (`"[" + "www.a.b*" * n`, 32 KB took about 7 s), and URLs cut back at a `<` (`"_http://a.b!<" * n`, 104 KB took about 33 s)
+- 🔒 FIX: `amsmath`: quadratic time on many unclosed environments (`\begin{equation}` lines with no `\end`, 136 KB took about 9 s),
+  also inside nested containers,
+  thanks to [@marco8154](https://github.com/marco8154) ([#189](https://github.com/executablebooks/mdit-py-plugins/pull/189))
+- 🔒 FIX: `attrs`: quadratic time on paragraphs of many links or inline code with attributes (`"[a](b){.c}" * n`, 320 KB took about 3 s),
+  on many attribute groups after one long link (64 KB took about 14 s),
+  on many block attribute lines (`{k1=v}`, `{k2=v}`, … before a paragraph, 79 KB took about 2 s),
+  and, with `spans=True` (which MyST-Parser's `attrs_inline` extension sets), on paragraphs of many attribute spans (`"[x]{.c}" * n`, 448 KB took about 8 s) ([#197](https://github.com/executablebooks/mdit-py-plugins/pull/197))
+- 🔒 FIX: `texmath` with the `brackets` or `gitlab` delimiters (not the default `dollars`): quadratic time on unclosed inline math
+  (`\(` or `` $` ``, 64 KB took about 4 s and 2 s) and on unclosed `\[` blocks ([#194](https://github.com/executablebooks/mdit-py-plugins/pull/194))
+- 🔒 FIX: `anchors_plugin` on many headings with the same title (32 KB took about 4 s) and `tasklists_plugin` on long task lists (64 KB took about 6 s),
+  thanks to [@ramykamil](https://github.com/ramykamil) ([#179](https://github.com/executablebooks/mdit-py-plugins/pull/179)),
+  and to [@Juanna470](https://github.com/Juanna470) for the same `tasklists` fix in [#191](https://github.com/executablebooks/mdit-py-plugins/pull/191)
+- 🔒 FIX: `footnote`: escape `env["docId"]` in the footnote ids and links, so an application that sets it from document text
+  cannot inject HTML through it, even with the `html` option off,
+  thanks to [@Juanna470](https://github.com/Juanna470) ([#190](https://github.com/executablebooks/mdit-py-plugins/pull/190)).
+  A replacement for `render_footnote_anchor_name` must return text that is safe inside a double-quoted attribute.
+- 🐛 FIX: `IndexError` when the source ends with an empty quoted line (`>` or `> `) with no newline after it,
+  in `container` and `colon_fence` (`> ::: name` then `>`), thanks to [@Harp404](https://github.com/Harp404) ([#184](https://github.com/executablebooks/mdit-py-plugins/pull/184)),
+  in `myst_blocks` (`> % comment` then `>`), thanks to [@cansentay](https://github.com/cansentay) ([#186](https://github.com/executablebooks/mdit-py-plugins/pull/186)),
+  and in `admon`, `container`, `myst_blocks` and `front_matter` on similar endings, such as a list in a quote (`>-`, `>`, `>`),
+  thanks to [@marco8154](https://github.com/marco8154) ([#188](https://github.com/executablebooks/mdit-py-plugins/pull/188)).
+  A new test runs every block plugin against such endings ([#192](https://github.com/executablebooks/mdit-py-plugins/pull/192)).
+
+### ✨ New
+
+- ✨ NEW: `mdit_py_plugins.attrs.parse.parse(string, *, start=0, end=None)` reads the attributes at `start` in place, instead of from a copy of the rest of the text,
+  and stops at `end`; positions it returns, and `ParseError.pos`, are indexes into `string` ([#197](https://github.com/executablebooks/mdit-py-plugins/pull/197))
+
+### 🐛 Fixes
+
+- 🐛 FIX: `tasklists`: render the checkbox after a tab, a form feed or a line break following `[ ]` / `[x]`,
+  thanks to [@abhishekcpp007](https://github.com/abhishekcpp007) ([#172](https://github.com/executablebooks/mdit-py-plugins/pull/172))
+- 🐛 FIX: `anchors`: no id for a heading with no slug-able characters (#175),
+  thanks to [@rahul05ranjan](https://github.com/rahul05ranjan) ([#176](https://github.com/executablebooks/mdit-py-plugins/pull/176))
+- 🐛 FIX: `deflist`: keep indented `:` lines as lazy paragraph continuations, porting markdown-it-deflist 694a9e9,
+  thanks to [@Asimmirzac](https://github.com/Asimmirzac) ([#182](https://github.com/executablebooks/mdit-py-plugins/pull/182))
+- 🐛 FIX: `field_list`: respect escaped colons in field names; the field-name scan also no longer copies the rest of the document
+  for every line starting with `:`, thanks to [@wentaochen4-alt](https://github.com/wentaochen4-alt) ([#187](https://github.com/executablebooks/mdit-py-plugins/pull/187))
+- 🐛 FIX: `dollarmath`: never read before position 0 in inline math (#173),
+  thanks to [@rahul05ranjan](https://github.com/rahul05ranjan) ([#174](https://github.com/executablebooks/mdit-py-plugins/pull/174))
+- 🐛 FIX: `amsmath`: include the closing line in the token `map`,
+  thanks to [@fxy2026](https://github.com/fxy2026) ([#196](https://github.com/executablebooks/mdit-py-plugins/pull/196))
+
+### 🔧 Maintenance
+
+- 🔧 Test on Python 3.15 and add its classifier, thanks to [@Jackenmen](https://github.com/Jackenmen) ([#195](https://github.com/executablebooks/mdit-py-plugins/pull/195));
+  allow building with flit_core 4, thanks to [@kraj](https://github.com/kraj) ([#180](https://github.com/executablebooks/mdit-py-plugins/pull/180));
+  and a pre-commit autoupdate ([#178](https://github.com/executablebooks/mdit-py-plugins/pull/178))
+
+**Full Changelog**: <https://github.com/executablebooks/mdit-py-plugins/compare/v0.7.0...v0.8.0>
+
 ## 0.7.0 - 2026-11-10
 
 A security and bug-fix release.
