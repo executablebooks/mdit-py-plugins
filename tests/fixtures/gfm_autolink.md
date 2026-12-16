@@ -274,3 +274,34 @@ mailto[x mailto:a@example.com](u)
 .
 <p>mailto<a href="u">x mailto:a@example.com</a></p>
 .
+
+GFM autolink: www inside the host name of a failed www
+.
+www.a.b_www.c_ www.ok.com
+.
+<p>www.a.b_www.c_ <a href="http://www.ok.com">www.ok.com</a></p>
+.
+
+GFM autolink: '<' ends the URL after a valid domain
+.
+see www.a.b!<c and http://a.b/c<d
+.
+<p>see <a href="http://www.a.b">www.a.b</a>!&lt;c and <a href="http://a.b/c">http://a.b/c</a>&lt;d</p>
+.
+
+GFM autolink: protocol and email links after leading text
+.
+x mailto:a@b.cd, xmpp:a@b.cd/e and c@d.ef.
+.
+<p>x <a href="mailto:a@b.cd">mailto:a@b.cd</a>, <a href="xmpp:a@b.cd/e">xmpp:a@b.cd/e</a> and <a href="mailto:c@d.ef">c@d.ef</a>.</p>
+.
+
+GFM autolink: underscores in the last two labels, and the ten-dot exemption at the end
+.
+www.a_b.c www.a.b.c.d.e.f.g.h.i.j.k_
+
+www.a.b.c.d.e.f.g.h.i.j.k.l_
+.
+<p>www.a_b.c www.a.b.c.d.e.f.g.h.i.j.k_</p>
+<p><a href="http://www.a.b.c.d.e.f.g.h.i.j.k.l">www.a.b.c.d.e.f.g.h.i.j.k.l</a>_</p>
+.
