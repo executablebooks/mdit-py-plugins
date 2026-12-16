@@ -678,3 +678,31 @@ c
 </li>
 </ol>
 .
+
+inline math at the start, paragraph ends with a backslash:
+.
+$a$ is math\
+.
+<p><span class="math inline">a</span> is math\</p>
+.
+
+inline math after an escaped backslash, paragraph ends with a backslash:
+.
+\\$x$ y\
+.
+<p>\<span class="math inline">x</span> y\</p>
+.
+
+inline math at the start, paragraph ends with a digit:
+.
+$a$ costs 5
+.
+<p><span class="math inline">a</span> costs 5</p>
+.
+
+inline math at the start, paragraph ends with a digit after more math:
+.
+$a$ b $c$ 9
+.
+<p><span class="math inline">a</span> b <span class="math inline">c</span> 9</p>
+.

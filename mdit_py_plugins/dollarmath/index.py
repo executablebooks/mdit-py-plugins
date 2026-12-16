@@ -157,7 +157,7 @@ def is_escaped(state: StateInline, back_pos: int, mod: int = 0) -> bool:
     """Test if dollar is escaped."""
     # count how many \ are before the current position
     backslashes = 0
-    while back_pos >= 0:
+    while back_pos > 0:
         back_pos = back_pos - 1
         if state.src[back_pos] == "\\":
             backslashes += 1
@@ -218,13 +218,9 @@ def math_inline_dollar(
             except IndexError:
                 return False
 
-        if not allow_digits:
-            # digit not allowed straight before opening $
-            try:
-                if state.src[state.pos - 1].isdigit():
-                    return False
-            except IndexError:
-                pass
+        # digit not allowed straight before opening $
+        if not allow_digits and state.pos > 0 and state.src[state.pos - 1].isdigit():
+            return False
 
         if is_escaped(state, state.pos):
             return False
