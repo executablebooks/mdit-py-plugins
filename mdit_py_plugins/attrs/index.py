@@ -303,34 +303,49 @@ def _attr_block_rule(
 
 
 def _attr_resolve_block_rule(state: StateCore, *, allowed: set[str] | None) -> None:
-    """Find attribute block then move its attributes to the next block."""
-    i = 0
-    len_tokens = len(state.tokens)
-    while i < len_tokens:
-        if state.tokens[i].type != "attrs_block":
-            i += 1
+    """Find attribute blocks and move their attributes to the next block.
+
+    The tokens are rebuilt in one pass,
+    since removing each attribute block from the list in turn is quadratic
+    in the number of attribute blocks.
+    """
+    kept: list[Token] = []
+    stacked: list[Token] = []
+    for token in state.tokens:
+        if token.type == "attrs_block":
+            stacked.append(token)
             continue
-
         # skip closing tokens; attributes would be rendered into the closing tag
-        if i + 1 < len_tokens and state.tokens[i + 1].nesting >= 0:
-            next_token = state.tokens[i + 1]
+        if stacked and token.nesting >= 0:
+            _add_attrs(state.md, token, _merge_attrs_blocks(stacked, token), allowed)
+        stacked = []
+        kept.append(token)
+    state.tokens[:] = kept
 
-            # classes are appended
-            if "class" in state.tokens[i].attrs and "class" in next_token.attrs:
-                state.tokens[i].attrs["class"] = (
-                    f"{state.tokens[i].attrs['class']} {next_token.attrs['class']}"
-                )
 
-            if next_token.type == "attrs_block":
-                # subsequent attribute blocks take precedence, when merging
-                for key, value in state.tokens[i].attrs.items():
-                    if key == "class" or key not in next_token.attrs:
-                        next_token.attrs[key] = value
-            else:
-                _add_attrs(state.md, next_token, state.tokens[i].attrs, allowed)
+def _merge_attrs_blocks(stacked: Sequence[Token], token: Token) -> dict[str, Any]:
+    """Merge stacked attribute blocks, to be added to the token below them.
 
-        state.tokens.pop(i)
-        len_tokens -= 1
+    Classes are appended, ending with any class the token has already;
+    for other attributes, lower blocks take precedence.
+    Names are ordered as in the lowest block,
+    then the new names of each block above it, from the bottom up.
+    Merging them in one pass, rather than block by block,
+    keeps this linear in the number of blocks.
+    """
+    merged: dict[str, Any] = {}
+    for block in reversed(stacked):
+        for key, value in block.attrs.items():
+            if key not in merged:
+                merged[key] = value
+    if "class" in merged:
+        classes = [
+            str(block.attrs["class"]) for block in stacked if "class" in block.attrs
+        ]
+        if "class" in token.attrs:
+            classes.append(str(token.attrs["class"]))
+        merged["class"] = " ".join(classes)
+    return merged
 
 
 _URL_ATTRS = frozenset(("href", "src", "action", "formaction", "xlink:href"))

@@ -573,3 +573,65 @@ def test_attrs_groups_after_element_merge():
         '<p><a href="u" id="y" class="c d"><em>a</em> b</a> '
         '<a href="v" class="f">e</a></p>\n'
     )
+
+
+def test_stacked_block_attrs_merge():
+    """Stacked attribute blocks merge into the block below them.
+
+    Classes accumulate from the top, ending with the block's own class;
+    for other names the lowest block wins,
+    and names are ordered as in the lowest block, then those new in each block above it.
+    Blocks before a closing token are dropped.
+    """
+
+    def own_class(state):
+        for token in state.tokens:
+            if token.type == "heading_open":
+                token.attrs["class"] = "own"
+
+    md = MarkdownIt("commonmark").use(attrs_block_plugin)
+    md.core.ruler.after("block", "own_class", own_class)
+    src = (
+        "{#a .a z=1 c=1}\n{c=2 y=2}\n{#b .b x=3}\n# h\n\n{.d onclick=e}\n{.e}\n> {.f}\n"
+    )
+    tokens = md.parse(src)
+    assert tokens[0].attrs == {
+        "class": "a b own",
+        "id": "b",
+        "x": "3",
+        "c": "2",
+        "y": "2",
+        "z": "1",
+    }
+    assert list(tokens[0].attrs) == ["class", "id", "x", "c", "y", "z"]
+    assert md.render(src) == (
+        '<h1 class="a b own" id="b" x="3" c="2" y="2" z="1">h</h1>\n'
+        '<blockquote class="d e"></blockquote>\n'
+    )
+    assert tokens[3].meta == {"insecure_attrs": {"onclick": "e"}}
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    "make,n",
+    [
+        pytest.param(lambda n: "{#a}\n" * n + "p\n", 64_000, id="ids"),
+        pytest.param(lambda n: "> {#a}\n" * n, 64_000, id="ids-in-quote"),
+        pytest.param(lambda n: "{.a}\n" * n + "p\n", 64_000, id="classes"),
+        pytest.param(
+            lambda n: "".join(f"{{k{i}=v}}\n" for i in range(n)) + "p\n",
+            1_000,
+            id="names",
+        ),
+    ],
+)
+def test_block_attrs_resolve_is_linear(make, n):
+    """Many attribute blocks resolve in linear time.
+
+    Each block was removed from the token list in turn,
+    and each block of a stack merged into the next one,
+    carrying all the names and classes above it,
+    so many blocks resolved in quadratic time.
+    """
+    md = MarkdownIt("commonmark").use(attrs_block_plugin)
+    _assert_linear(md.render, make, n)
