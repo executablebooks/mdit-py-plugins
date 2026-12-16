@@ -88,6 +88,7 @@ def attrs_plugin(
                 _attr_inline_rule,
                 after=after,
                 allowed=None if allowed is None else set(allowed),
+                last_opening=[],
             ),
         )
 
@@ -166,12 +167,16 @@ def _span_rule(
     if pos >= maximum:
         return False
 
+    if state.src[pos] != "{":
+        return False
+
     try:
-        new_pos, attrs = parse(state.src[pos:])
+        # read in place: copying the rest of the source at each span is quadratic
+        end_pos, attrs = parse(state.src, start=pos)
     except ParseError:
         return False
 
-    pos += new_pos + 1
+    pos = end_pos + 1
 
     if not silent:
         state.pos = labelStart
@@ -186,26 +191,61 @@ def _span_rule(
     return True
 
 
+def _find_opening_of_last(
+    tokens: Sequence[Token], last_opening: list[tuple[Token, int, Token]]
+) -> int | None:
+    """Find the opening token index for the last token, if it is closing.
+
+    Each attribute group after a closing token would otherwise walk back
+    over the whole element again, which is quadratic for an element
+    with many tokens followed by many groups,
+    so the last opening found is kept in ``last_opening``,
+    as (closing token, opening token index, opening token),
+    and reused while that closing token is still the last token.
+    """
+    closing = tokens[-1]
+    if last_opening:
+        cached_closing, index, opening = last_opening[0]
+        if (
+            cached_closing is closing
+            and index < len(tokens)
+            and tokens[index] is opening
+        ):
+            return index
+    found = _find_opening(tokens, len(tokens) - 1)
+    if found is not None and closing.nesting == -1:
+        last_opening[:] = [(closing, found, tokens[found])]
+    return found
+
+
 def _attr_inline_rule(
     state: StateInline,
     silent: bool,
     after: Sequence[str],
     *,
     allowed: set[str] | None = None,
+    last_opening: list[tuple[Token, int, Token]] | None = None,
 ) -> bool:
-    if state.pending or not state.tokens:
+    # cheapest checks first: reading `state.pending` may join the text
+    # accumulated so far, which is not linear on every Python (PyPy)
+    if state.src[state.pos] != "{" or not state.tokens:
         return False
     token = state.tokens[-1]
-    if token.type not in after:
+    if token.type not in after or state.pending:
         return False
     try:
-        new_pos, attrs = parse(state.src[state.pos :])
+        # read in place: copying the rest of the source at each group is quadratic
+        end_pos, attrs = parse(state.src, start=state.pos)
     except ParseError:
         return False
-    token_index = _find_opening(state.tokens, len(state.tokens) - 1)
+    token_index = (
+        _find_opening(state.tokens, len(state.tokens) - 1)
+        if last_opening is None
+        else _find_opening_of_last(state.tokens, last_opening)
+    )
     if token_index is None:
         return False
-    state.pos += new_pos + 1
+    state.pos = end_pos + 1
     if not silent:
         attr_token = state.tokens[token_index]
         if "class" in attrs and "class" in attr_token.attrs:
@@ -242,7 +282,7 @@ def _attr_block_rule(
         return False
 
     try:
-        _new_pos, attrs = parse(state.src[pos:maximum])
+        _end_pos, attrs = parse(state.src, start=pos, end=maximum)
     except ParseError:
         return False
 
@@ -263,34 +303,49 @@ def _attr_block_rule(
 
 
 def _attr_resolve_block_rule(state: StateCore, *, allowed: set[str] | None) -> None:
-    """Find attribute block then move its attributes to the next block."""
-    i = 0
-    len_tokens = len(state.tokens)
-    while i < len_tokens:
-        if state.tokens[i].type != "attrs_block":
-            i += 1
+    """Find attribute blocks and move their attributes to the next block.
+
+    The tokens are rebuilt in one pass,
+    since removing each attribute block from the list in turn is quadratic
+    in the number of attribute blocks.
+    """
+    kept: list[Token] = []
+    stacked: list[Token] = []
+    for token in state.tokens:
+        if token.type == "attrs_block":
+            stacked.append(token)
             continue
-
         # skip closing tokens; attributes would be rendered into the closing tag
-        if i + 1 < len_tokens and state.tokens[i + 1].nesting >= 0:
-            next_token = state.tokens[i + 1]
+        if stacked and token.nesting >= 0:
+            _add_attrs(state.md, token, _merge_attrs_blocks(stacked, token), allowed)
+        stacked = []
+        kept.append(token)
+    state.tokens[:] = kept
 
-            # classes are appended
-            if "class" in state.tokens[i].attrs and "class" in next_token.attrs:
-                state.tokens[i].attrs["class"] = (
-                    f"{state.tokens[i].attrs['class']} {next_token.attrs['class']}"
-                )
 
-            if next_token.type == "attrs_block":
-                # subsequent attribute blocks take precedence, when merging
-                for key, value in state.tokens[i].attrs.items():
-                    if key == "class" or key not in next_token.attrs:
-                        next_token.attrs[key] = value
-            else:
-                _add_attrs(state.md, next_token, state.tokens[i].attrs, allowed)
+def _merge_attrs_blocks(stacked: Sequence[Token], token: Token) -> dict[str, Any]:
+    """Merge stacked attribute blocks, to be added to the token below them.
 
-        state.tokens.pop(i)
-        len_tokens -= 1
+    Classes are appended, ending with any class the token has already;
+    for other attributes, lower blocks take precedence.
+    Names are ordered as in the lowest block,
+    then the new names of each block above it, from the bottom up.
+    Merging them in one pass, rather than block by block,
+    keeps this linear in the number of blocks.
+    """
+    merged: dict[str, Any] = {}
+    for block in reversed(stacked):
+        for key, value in block.attrs.items():
+            if key not in merged:
+                merged[key] = value
+    if "class" in merged:
+        classes = [
+            str(block.attrs["class"]) for block in stacked if "class" in block.attrs
+        ]
+        if "class" in token.attrs:
+            classes.append(str(token.attrs["class"]))
+        merged["class"] = " ".join(classes)
+    return merged
 
 
 _URL_ATTRS = frozenset(("href", "src", "action", "formaction", "xlink:href"))
