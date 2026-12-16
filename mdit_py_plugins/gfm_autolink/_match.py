@@ -5,6 +5,7 @@ Ported from the Rust ``gfm_autolinks`` crate.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 import unicodedata
 
 # ---------------------------------------------------------------------------
@@ -39,15 +40,22 @@ def _isspace(ch: str) -> bool:
 _LINK_END_ASSORTMENT = frozenset("?!.,:*_~'\"[]")
 
 
-def _autolink_delim(data: str, link_end: int) -> int:
-    """Trim trailing punctuation from a URL according to GFM rules."""
+def _autolink_delim(data: str, link_end: int, start: int = 0) -> int:
+    """Trim trailing punctuation from the URL ``data[start:link_end]``."""
     # Truncate at first '<'
-    for i, ch in enumerate(data[:link_end]):
-        if ch == "<":
-            link_end = i
-            break
+    lt = data.find("<", start, link_end)
+    if lt != -1:
+        link_end = lt
 
-    while link_end > 0:
+    # Parenthesis counts over ``data[:link_end]``, taken once and then kept in
+    # step as ``link_end`` moves back: only the branch below drops a ``)``, and
+    # no branch drops a ``(`` (it is not in ``_LINK_END_ASSORTMENT``, so it ends
+    # the loop). Recounting the prefix on every step is quadratic in the length
+    # of a trailing ``)`` run.
+    num_open = data.count("(", start, link_end)
+    num_close = data.count(")", start, link_end)
+
+    while link_end > start:
         cclose = data[link_end - 1]
 
         copen = "(" if cclose == ")" else None
@@ -56,17 +64,16 @@ def _autolink_delim(data: str, link_end: int) -> int:
             link_end -= 1
         elif cclose == ";":
             new_end = link_end - 2
-            while new_end > 0 and data[new_end].isalpha():
+            while new_end > start and data[new_end].isalpha():
                 new_end -= 1
             if new_end < link_end - 2 and data[new_end] == "&":
                 link_end = new_end
             else:
                 link_end -= 1
         elif copen is not None:
-            opening = data[:link_end].count(copen)
-            closing = data[:link_end].count(cclose)
-            if closing <= opening:
+            if num_close <= num_open:
                 break
+            num_close -= 1
             link_end -= 1
         else:
             break
@@ -79,16 +86,21 @@ def _autolink_delim(data: str, link_end: int) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _check_domain(data: str, allow_short: bool) -> int | None:
-    """Validate a domain name and return the length consumed, or ``None``."""
-    if not data:
+def _check_domain(
+    data: str, allow_short: bool, start: int = 0, end: int | None = None
+) -> int | None:
+    """Validate the domain name at ``data[start:end]``; return its length or ``None``."""
+    if end is None:
+        end = len(data)
+    if start >= end:
         return None
 
     np = 0
     uscore1 = 0
     uscore2 = 0
 
-    for i, ch in enumerate(data):
+    for i in range(start, end):
+        ch = data[i]
         if ch == "_":
             uscore2 += 1
         elif ch == ".":
@@ -97,14 +109,14 @@ def _check_domain(data: str, allow_short: bool) -> int | None:
             np += 1
         elif not _is_valid_hostchar(ch) and ch != "-":
             if uscore1 == 0 and uscore2 == 0 and (allow_short or np > 0):
-                return i
+                return i - start
             return None
         # else: valid hostchar or '-'
 
     if (uscore1 > 0 or uscore2 > 0) and np <= 10:
         return None
     if allow_short or np > 0:
-        return len(data)
+        return end - start
     return None
 
 
@@ -115,29 +127,70 @@ def _check_domain(data: str, allow_short: bool) -> int | None:
 _EMAIL_OK = frozenset(".+-_")
 
 
-def match_www(text: str) -> tuple[str, int] | None:
-    """Match a bare ``www.`` URL at the start of *text*.
+class WwwRun:
+    """The host-name run of a ``www.`` at ``text[start:end]``.
 
-    Returns ``(url_with_scheme, char_count)`` or ``None``.
+    A ``www.`` that starts later inside the run (its ``www.`` dot is one of the
+    run's dots) has a domain that is a suffix of this one: it stops at the same
+    character, with the same last two labels. So one scan of the run answers
+    :meth:`match` for every ``www.`` in it, where rescanning the run for each of
+    them would be quadratic in its length.
     """
-    if not text.startswith("www."):
-        return None
 
-    link_end = _check_domain(text[4:], False)
-    if link_end is None:
-        return None
-    # link_end is offset from position 4
-    link_end += 4
+    __slots__ = ("_dots", "_ext", "_uscore", "end", "start", "stop", "text")
 
-    # extend to the end of non-space characters
-    while link_end < len(text) and not _isspace(text[link_end]):
-        link_end += 1
+    def __init__(self, text: str, start: int, end: int) -> None:
+        self.text = text
+        self.start = start
+        self.end = end
+        # the dots of the run, from the ``www.`` one to where the domain stops
+        dots = [start + 3]
+        i = start + 4
+        while i < end:
+            ch = text[i]
+            if ch == ".":
+                dots.append(i)
+            elif ch != "_" and ch != "-" and not _is_valid_hostchar(ch):
+                break
+            i += 1
+        self.stop = i
+        self._dots = dots
+        # whether the last two labels hold an underscore
+        last = dots[-1]
+        self._uscore = "_" in text[last + 1 : i] or (
+            len(dots) > 1 and "_" in text[dots[-2] + 1 : last]
+        )
+        # where the URL ends, found on the first match only
+        self._ext = -1
 
-    link_end = _autolink_delim(text, link_end)
+    def covers(self, pos: int, end: int) -> bool:
+        """Whether a ``www.`` at *pos*, matched up to *end*, lies in this run."""
+        return self.start <= pos < self.stop and end == self.end
 
-    matched = text[:link_end]
-    url = "http://" + matched
-    return url, len(matched)
+    def match(self, pos: int) -> tuple[str, int] | None:
+        """Match the ``www.`` at *pos* in the run, as :func:`_check_domain` would.
+
+        Returns ``(url_with_scheme, char_count)`` or ``None``.
+        """
+        # the dots after this www.'s own one
+        np = len(self._dots) - bisect_right(self._dots, pos + 3)
+        # underscores in the last two labels fail the domain, except at the end
+        # of the input with more than ten dots (see _check_domain)
+        if np == 0 or (self._uscore and (self.stop < self.end or np <= 10)):
+            return None
+
+        if self._ext < 0:
+            # extend to the end of non-space characters, stopping at the first
+            # '<' after the domain too (_autolink_delim cuts the URL at the
+            # first '<' anyway, also inside the domain)
+            ext, end, text = self.stop, self.end, self.text
+            while ext < end and not _isspace(text[ext]) and text[ext] != "<":
+                ext += 1
+            self._ext = ext
+
+        link_end = _autolink_delim(self.text, self._ext, pos)
+        matched = self.text[pos:link_end]
+        return "http://" + matched, len(matched)
 
 
 # ---------------------------------------------------------------------------
@@ -145,29 +198,35 @@ def match_www(text: str) -> tuple[str, int] | None:
 # ---------------------------------------------------------------------------
 
 
-def match_http(text: str) -> tuple[str, int] | None:
-    """Match an ``http://`` or ``https://`` URL at the start of *text*.
+def match_http(
+    text: str, start: int = 0, end: int | None = None
+) -> tuple[str, int] | None:
+    """Match an ``http://`` or ``https://`` URL at ``text[start:end]``.
 
     Returns ``(url, char_count)`` or ``None``.
     """
-    if text.startswith("http://"):
+    if end is None:
+        end = len(text)
+    if text.startswith("http://", start, end):
         prefix_len = 7
-    elif text.startswith("https://"):
+    elif text.startswith("https://", start, end):
         prefix_len = 8
     else:
         return None
 
-    link_end = _check_domain(text[prefix_len:], True)
+    link_end = _check_domain(text, True, start + prefix_len, end)
     if link_end is None:
         return None
-    link_end += prefix_len
+    link_end += start + prefix_len
 
-    while link_end < len(text) and not _isspace(text[link_end]):
+    # extend to the end of non-space characters, or to the first '<' after the
+    # domain (_autolink_delim cuts the URL at the first '<' anyway)
+    while link_end < end and not _isspace(text[link_end]) and text[link_end] != "<":
         link_end += 1
 
-    link_end = _autolink_delim(text, link_end)
+    link_end = _autolink_delim(text, link_end, start)
 
-    url = text[:link_end]
+    url = text[start:link_end]
     return url, len(url)
 
 
@@ -191,14 +250,18 @@ def match_email(text: str) -> tuple[str, int] | None:
 
 
 def match_any_email(
-    text: str, pos: int, protocol: str | None
+    text: str,
+    pos: int,
+    protocol: str | None,
+    start: int = 0,
+    end: int | None = None,
 ) -> tuple[str, int] | None:
     """Match an email address in *text* starting the local-part scan at *pos*.
 
     *protocol* is ``"mailto"``, ``"xmpp"``, or ``None`` (bare address).
     Returns ``(url, char_count)`` or ``None``.
     """
-    size = len(text)
+    size = len(text) if end is None else end
 
     # scan local part (before @)
     start_pos = pos
@@ -239,12 +302,13 @@ def match_any_email(
             break
         link_end += 1
 
-    if link_end < 2 or np == 0:
+    if link_end - start < 2 or np == 0:
         return None
     last_ch = text[link_end - 1]
     if not (last_ch.isascii() and last_ch.isalpha()) and last_ch != ".":
         return None
 
-    url = "mailto:" + text[:link_end] if protocol is None else text[:link_end]
+    matched = text[start:link_end]
+    url = "mailto:" + matched if protocol is None else matched
 
-    return url, link_end
+    return url, link_end - start
