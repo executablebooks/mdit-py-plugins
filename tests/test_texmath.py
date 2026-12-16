@@ -392,3 +392,21 @@ def test_block_unclosed_is_linear(unit):
     """
     md = MarkdownIt("commonmark").use(texmath_plugin, delimiters="brackets")
     _assert_linear(md, unit, "", 4000)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    ("unit", "tail"),
+    [
+        pytest.param("> \\[ a\n>\n", "\n\\]", id="blockquote"),
+        pytest.param("- > \\[ a\n  >\n", "\n\\]", id="list-blockquote"),
+    ],
+)
+def test_block_closed_outside_container_is_linear(unit, tail):
+    """``\\[`` blocks whose only ``\\]`` lies past their container parse in linear time.
+
+    Such a match is rejected, as it would end outside the container,
+    but each block scanned to that ``\\]`` first, so the parse was quadratic.
+    """
+    md = MarkdownIt("commonmark").use(texmath_plugin, delimiters="brackets")
+    _assert_linear(md, unit, tail, 2000)

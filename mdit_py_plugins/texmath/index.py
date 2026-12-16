@@ -136,16 +136,22 @@ class _Closer:
     which made the parse quadratic in the number of opening tags.
     """
 
-    __slots__ = ("_close", "_newline", "_start")
+    __slots__ = ("_close", "_last", "_newline", "_start")
 
     def __init__(self, rule: RuleDictType) -> None:
         self._start = len(rule["tag"]) + 1
+        self._last = len(rule["close"]) - 1
         self._close = _FindCache(rule["close"])
         self._newline = _FindCache("\n") if rule.get("single_line") else None
 
-    def can_match(self, src: str, begin: int) -> bool:
+    def can_match(self, src: str, begin: int, last: int | None = None) -> bool:
+        """Whether a match at ``begin`` is possible.
+
+        :param last: if given, the match must also end at or before this index,
+            so the first closing delimiter must too
+        """
         close = self._close.find(src, begin + self._start)
-        if close == -1:
+        if close == -1 or (last is not None and close + self._last > last):
             return False
         if self._newline is None:
             return True
@@ -177,15 +183,20 @@ def applyRule(
     begin: int,
     inBlockquote: bool,
     closer: _Closer | None = None,
+    last: int | None = None,
 ) -> Match[str] | None:
-    """Match ``rule`` at ``begin``; the match's positions index ``string``."""
+    """Match ``rule`` at ``begin``; the match's positions index ``string``.
+
+    :param closer: the rule's closing-delimiter check, if it has one
+    :param last: with ``closer``, the index a match must end at or before
+    """
     if not (
         string.startswith(rule["tag"], begin)
         and (rule["pre"](string, begin) if "pre" in rule else True)
     ):
         return None
 
-    if closer is not None and not closer.can_match(string, begin):
+    if closer is not None and not closer.can_match(string, begin, last):
         return None
 
     # match in place: a slice would copy the rest of the source for every opening tag
@@ -227,8 +238,17 @@ def make_block_func(rule: RuleDictType) -> Callable[[StateBlock, int, int, bool]
 
     def _func(state: StateBlock, begLine: int, endLine: int, silent: bool) -> bool:
         begin = state.bMarks[begLine] + state.tShift[begLine]
+        # a match ends at or after the first closing delimiter, and one that ends
+        # past the block's last character is rejected below, so when that closer
+        # already lies past it (outside a blockquote or container, say), reject
+        # before the pattern scans to it (the guard is for an endLine past the source)
         res = applyRule(
-            rule, state.src, begin, state.parentType == "blockquote", closer
+            rule,
+            state.src,
+            begin,
+            state.parentType == "blockquote",
+            closer,
+            state.eMarks[endLine - 1] if endLine <= len(state.eMarks) else None,
         )
         if not res:
             return False
