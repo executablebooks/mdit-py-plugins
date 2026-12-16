@@ -48,7 +48,7 @@ import re
 from markdown_it import MarkdownIt
 from markdown_it.rules_inline import StateInline
 
-from ._match import check_prev, match_any_email, match_http, match_www
+from ._match import WwwRun, check_prev, match_any_email, match_http
 
 # Regex to back-scan pending text for a protocol name ending at the current
 # position (the colon character).
@@ -134,7 +134,11 @@ def _create_autolink(
 
 def _www_inline_rule(state: StateInline, silent: bool) -> bool:
     """Match ``www.`` autolinks as an inline rule (trigger char: ``w``)."""
-    if state.linkLevel > 0:
+    # Autolinks are only recognised when emitting tokens. When skipping
+    # silently (e.g. scanning a link label), report no match so the parser
+    # steps over this text as plain characters (#160), and do so before
+    # scanning anything: a label scan visits every position of the text.
+    if silent or state.linkLevel > 0:
         return False
 
     pos = state.pos
@@ -156,18 +160,18 @@ def _www_inline_rule(state: StateInline, silent: bool) -> bool:
         if not check_prev(preceding):
             return False
 
-    result = match_www(src[pos : state.posMax])
+    # A www. inside the host-name run of an earlier www. reuses its scan
+    # (see WwwRun); rescanning the run for each would be quadratic in its length.
+    run = getattr(state, "_gfm_www_run", None)
+    if run is None or not run.covers(pos, state.posMax):
+        run = WwwRun(src, pos, state.posMax)
+        state._gfm_www_run = run  # type: ignore[attr-defined]
+    result = run.match(pos)
     if result is None:
         return False
 
     url, length = result
     label = src[pos : pos + length]
-
-    if silent:
-        # Autolinks are only recognised when emitting tokens. When skipping
-        # silently (e.g. scanning a link label), report no match so the parser
-        # steps over this text as plain characters (#160).
-        return False
 
     full_url = state.md.normalizeLink(url)
     if not state.md.validateLink(full_url):
@@ -195,8 +199,8 @@ def _www_inline_rule(state: StateInline, silent: bool) -> bool:
 
 
 def _protocol_rule(state: StateInline, silent: bool) -> bool:
-    if state.linkLevel > 0:
-        return False
+    if silent or state.linkLevel > 0:
+        return False  # see _www_inline_rule
 
     pos = state.pos
 
@@ -217,22 +221,24 @@ def _protocol_rule(state: StateInline, silent: bool) -> bool:
     if not _preceding_ok(state, bscan_len):
         return False
 
-    # Combine back-scanned protocol with the remaining text.
-    combined = proto + state.src[pos : state.posMax]
+    # Match on the source itself, from the back-scanned protocol name,
+    # rather than copy the rest of the paragraph at every ':'.
+    src, start, end = state.src, pos - bscan_len, state.posMax
+    if start < 0 or not src.startswith(proto, start):
+        # the pending text does not mirror the source here
+        src, start, end = proto + src[pos:end], 0, bscan_len + end - pos
 
     if proto in ("mailto", "xmpp"):
-        result = match_any_email(combined, bscan_len + 1, proto)
+        result = match_any_email(src, start + bscan_len + 1, proto, start, end)
     else:
-        result = match_http(combined)
+        result = match_http(src, start, end)
 
     if result is None:
         return False
 
     full_url, total_len = result
-    label = combined[:total_len]
+    label = src[start : start + total_len]
 
-    if silent:
-        return False  # see _www_inline_rule
     return _create_autolink(state, bscan_len, total_len, full_url, label)
 
 
@@ -242,8 +248,8 @@ def _protocol_rule(state: StateInline, silent: bool) -> bool:
 
 
 def _email_rule(state: StateInline, silent: bool) -> bool:
-    if state.linkLevel > 0:
-        return False
+    if silent or state.linkLevel > 0:
+        return False  # see _www_inline_rule
 
     pos = state.pos
     if pos >= state.posMax or state.src[pos] != "@":
@@ -268,19 +274,17 @@ def _email_rule(state: StateInline, silent: bool) -> bool:
         return False
 
     # Forward-scan for the domain part.
-    after_at = state.src[pos + 1 : state.posMax]
+    src, max_ = state.src, state.posMax
     domain_len = 0
     num_period = 0
-    for i, ch in enumerate(after_at):
+    for i in range(pos + 1, max_):
+        ch = src[i]
         if ch.isascii() and ch.isalnum():
             pass
         elif ch == "@":
             return False
         elif (
-            ch == "."
-            and i + 1 < len(after_at)
-            and after_at[i + 1].isascii()
-            and after_at[i + 1].isalnum()
+            ch == "." and i + 1 < max_ and src[i + 1].isascii() and src[i + 1].isalnum()
         ):
             num_period += 1
         elif ch != "-" and ch != "_":
@@ -290,7 +294,7 @@ def _email_rule(state: StateInline, silent: bool) -> bool:
     if domain_len == 0 or num_period == 0:
         return False
 
-    last_ch = after_at[domain_len - 1]
+    last_ch = src[pos + domain_len]
     if not (last_ch.isascii() and last_ch.isalnum()) and last_ch != ".":
         return False
 
@@ -299,6 +303,4 @@ def _email_rule(state: StateInline, silent: bool) -> bool:
     total_len = local_len + 1 + domain_len
     url = "mailto:" + email_text
 
-    if silent:
-        return False  # see _www_inline_rule
     return _create_autolink(state, local_len, total_len, url, email_text)
