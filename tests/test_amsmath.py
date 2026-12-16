@@ -31,6 +31,23 @@ def test_plugin_parse(data_regression):
     data_regression.check([t.as_dict() for t in tokens])
 
 
+@pytest.mark.parametrize(
+    "block",
+    [
+        r"\begin{equation}x=1\end{equation}",
+        "\\begin{align*}\nx &= 1\n\\end{align*}",
+    ],
+)
+def test_source_map_includes_closing_line(block: str) -> None:
+    """Slicing the source by the token map should recover the full environment."""
+    source = f"before\n{block}\nafter"
+    tokens = MarkdownIt().use(amsmath_plugin).parse(source)
+    token = next(t for t in tokens if t.type == "amsmath")
+    assert token.map is not None
+    start, end = token.map
+    assert source.splitlines()[start:end] == block.splitlines()
+
+
 def test_custom_renderer(data_regression):
     md = MarkdownIt().use(amsmath_plugin, renderer=lambda x: x + "!")
     output = md.render("\\begin{equation}\na\n\\end{equation}")

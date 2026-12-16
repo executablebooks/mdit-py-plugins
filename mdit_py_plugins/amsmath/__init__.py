@@ -73,6 +73,9 @@ def amsmath_plugin(
         a_2=b_2+c_2-d_2+e_2
         \\end{gather*}
 
+    The ``amsmath`` token's ``map`` spans the entire environment, from the
+    opening line up to (but excluding) the line after the closing tag.
+
     :param renderer: Function to render content, by default escapes HTML
 
     """
@@ -178,6 +181,6 @@ def amsmath_block(
             startLine, state.line, state.sCount[startLine], False
         )
         token.meta = {"environment": environment, "numbered": numbered}
-        token.map = [startLine, nextLine]
+        token.map = [startLine, state.line]
 
     return True
