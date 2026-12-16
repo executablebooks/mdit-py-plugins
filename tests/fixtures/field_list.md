@@ -587,3 +587,24 @@ An escaped colon without a closing marker:
 .
 <p>:unfinished:</p>
 .
+
+A backslash at the end of an unclosed field name:
+.
+:name\
+.
+<p>:name\</p>
+.
+
+An escaped colon on a following line continues the field body:
+.
+:a: b
+:c\: d
+.
+<dl class="field-list">
+<dt>a</dt>
+<dd>
+<p>b
+:c: d</p>
+</dd>
+</dl>
+.

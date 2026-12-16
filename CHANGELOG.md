@@ -1,9 +1,5 @@
 # Change Log
 
-## Unreleased
-
-- Fix field list parsing when a field name contains a backslash-escaped colon.
-
 ## 0.7.0 - 2026-11-10
 
 A security and bug-fix release.
