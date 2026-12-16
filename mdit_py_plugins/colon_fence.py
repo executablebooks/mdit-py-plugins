@@ -86,7 +86,9 @@ def _rule(state: StateBlock, startLine: int, endLine: int, silent: bool) -> bool
             #  test
             break
 
-        if state.src[pos] != marker:
+        # an empty last line, such as `>` closing a blockquote,
+        # starts at the end of the source
+        if pos >= maximum or state.src[pos] != marker:
             continue
 
         if is_code_block(state, nextLine):
@@ -115,7 +117,10 @@ def _rule(state: StateBlock, startLine: int, endLine: int, silent: bool) -> bool
 
     token = state.push("colon_fence", "code", 0)
     token.info = params
-    token.content = state.getLines(startLine + 1, nextLine, length, True)
+    # a block that runs to the end of the source has no final line feed to keep,
+    # and getLines (markdown-it-py up to 4.3) would read past the end looking for it
+    keep_last_lf = state.eMarks[nextLine - 1] < len(state.src)
+    token.content = state.getLines(startLine + 1, nextLine, length, keep_last_lf)
     token.markup = markup
     token.map = [startLine, state.line]
 
