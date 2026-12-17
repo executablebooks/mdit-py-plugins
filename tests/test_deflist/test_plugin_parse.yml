@@ -88,7 +88,7 @@
   block: true
   children: null
   content: ''
-  hidden: true
+  hidden: false
   info: ''
   level: 2
   map:
@@ -131,7 +131,7 @@
   block: true
   children: null
   content: ''
-  hidden: true
+  hidden: false
   info: ''
   level: 2
   map: null

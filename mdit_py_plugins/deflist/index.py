@@ -52,20 +52,22 @@ def deflist_plugin(md: MarkdownIt) -> None:
 
         return start
 
-    def markTightParagraphs(state: StateBlock, idx: int) -> None:
-        level = state.level + 2
+    def markTightParagraph(state: StateBlock, start: int, end: int, level: int) -> None:
+        """Hide the paragraph tags of a definition that holds a single paragraph."""
+        block = -1
 
-        i = idx + 2
-        l2 = len(state.tokens) - 2
-        while i < l2:
-            if (
-                state.tokens[i].level == level
-                and state.tokens[i].type == "paragraph_open"
-            ):
-                state.tokens[i + 2].hidden = True
-                state.tokens[i].hidden = True
-                i += 2
-            i += 1
+        for i in range(start, end):
+            token = state.tokens[i]
+            if token.level != level or not token.block or token.nesting < 0:
+                continue
+            if block >= 0:
+                return
+            block = i
+
+        if block < 0 or state.tokens[block].type != "paragraph_open":
+            return
+        state.tokens[block + 2].hidden = True
+        state.tokens[block].hidden = True
 
     def deflist(state: StateBlock, startLine: int, endLine: int, silent: bool) -> bool:
         if is_code_block(state, startLine):
@@ -86,8 +88,11 @@ def deflist_plugin(md: MarkdownIt) -> None:
         if nextLine >= endLine:
             return False
 
+        termIsTight = True
+
         if state.isEmpty(nextLine):
             nextLine += 1
+            termIsTight = False
             if nextLine >= endLine:
                 return False
 
@@ -98,9 +103,6 @@ def deflist_plugin(md: MarkdownIt) -> None:
             return False
 
         # Start list
-        listTokIdx = len(state.tokens)
-        tight = True
-
         token = state.push("dl_open", "dl", 1)
         token.map = listLines = [startLine, 0]
 
@@ -117,8 +119,6 @@ def deflist_plugin(md: MarkdownIt) -> None:
         break_outer = False
 
         while True:
-            prevEmptyEnd = False
-
             token = state.push("dt_open", "dt", 1)
             token.map = [dtLine, dtLine]
 
@@ -132,7 +132,9 @@ def deflist_plugin(md: MarkdownIt) -> None:
             token = state.push("dt_close", "dt", -1)
 
             while True:
+                itemTokIdx = len(state.tokens)
                 token = state.push("dd_open", "dd", 1)
+                ddLevel = token.level
                 token.map = itemLines = [nextLine, 0]
 
                 pos = contentStart
@@ -169,15 +171,10 @@ def deflist_plugin(md: MarkdownIt) -> None:
 
                 state.md.block.tokenize(state, ddLine, endLine)
 
-                # If any of list item is tight, mark list as tight
-                if not state.tight or prevEmptyEnd:
-                    tight = False
-
-                # Item become loose if finish with empty line,
-                # but we should filter last element, because it means list finish
-                prevEmptyEnd = (state.line - ddLine) > 1 and state.isEmpty(
-                    state.line - 1
-                )
+                if termIsTight:
+                    markTightParagraph(
+                        state, itemTokIdx, len(state.tokens), ddLevel + 1
+                    )
 
                 state.tShift[ddLine] = oldTShift
                 state.sCount[ddLine] = oldSCount
@@ -223,7 +220,8 @@ def deflist_plugin(md: MarkdownIt) -> None:
             ddLine = dtLine + 1
             if ddLine >= endLine:
                 break
-            if state.isEmpty(ddLine):
+            skippedEmptyLine = state.isEmpty(ddLine)
+            if skippedEmptyLine:
                 ddLine += 1
             if ddLine >= endLine:
                 break
@@ -233,6 +231,7 @@ def deflist_plugin(md: MarkdownIt) -> None:
             contentStart = skipMarker(state, ddLine)
             if contentStart < 0:
                 break
+            termIsTight = not skippedEmptyLine
 
             # go to the next loop iteration:
             # insert DT and DD tags and repeat checking
@@ -243,10 +242,6 @@ def deflist_plugin(md: MarkdownIt) -> None:
         listLines[1] = nextLine
 
         state.line = nextLine
-
-        # mark paragraphs tight if needed
-        if tight:
-            markTightParagraphs(state, listTokIdx)
 
         return True
 

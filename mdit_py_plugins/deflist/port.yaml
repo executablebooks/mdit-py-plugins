@@ -5,3 +5,7 @@
   changes:
     - Applied upstream commit 694a9e9c22d146c9315f3f614a364ce476fdab14
       (Correct lazy paragraph continuations).
+    - Applied upstream commits 544bfcba31ad29dcc672a7d61e3a7eb1f42734a8
+      (Fix loose definition lists after terms) and
+      1349caacd08f9f59559373f6fa534fe667843651
+      (Apply definition list compactness per term).
