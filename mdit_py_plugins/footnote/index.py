@@ -306,35 +306,27 @@ def footnote_tail(state: StateCore) -> None:
     Also removes un-referenced tokens.
     """
 
-    insideRef = False
-    refTokens = {}
-
     if "footnotes" not in state.env:
         return
 
-    current: list[Token] = []
-    tok_filter = []
+    refTokens: dict[str, list[Token]] = {}
+    body: list[Token] = []
+    parents: list[list[Token]] = []
+    current = body
+
+    # After a definition, resume writing to the document or the enclosing note.
     for tok in state.tokens:
         if tok.type == "footnote_reference_open":
-            insideRef = True
+            parents.append(current)
             current = []
-            currentLabel = tok.meta["label"]
-            tok_filter.append(False)
-            continue
-
-        if tok.type == "footnote_reference_close":
-            insideRef = False
             # prepend ':' to avoid conflict with Object.prototype members
-            refTokens[":" + currentLabel] = current
-            tok_filter.append(False)
-            continue
-
-        if insideRef:
+            refTokens[":" + tok.meta["label"]] = current
+        elif tok.type == "footnote_reference_close":
+            current = parents.pop()
+        else:
             current.append(tok)
 
-        tok_filter.append(not insideRef)
-
-    state.tokens = [t for t, f in zip(state.tokens, tok_filter, strict=False) if f]
+    state.tokens = body
 
     footnote_data = _data_from_env(state.env)
     if not footnote_data["list"]:
