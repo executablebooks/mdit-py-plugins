@@ -1,13 +1,12 @@
 from collections.abc import Callable
-import string
 
 from markdown_it import MarkdownIt
 from markdown_it.rules_core import StateCore
 
 
 def basic_count(text: str) -> int:
-    """Split the string and ignore punctuation only elements."""
-    return sum([el.strip(string.punctuation).isalpha() for el in text.split()])
+    """Split the string and count the elements that contain a letter."""
+    return sum(any(char.isalpha() for char in el) for el in text.split())
 
 
 def wordcount_plugin(
