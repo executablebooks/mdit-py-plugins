@@ -1,10 +1,15 @@
+import gc
 from pathlib import Path
+import re
 from textwrap import dedent
+import time
 
 from markdown_it import MarkdownIt
+from markdown_it import __version__ as mdit_version
 from markdown_it.rules_block import StateBlock
 from markdown_it.rules_inline import StateInline
 from markdown_it.utils import read_fixture_file
+from packaging.version import Version
 import pytest
 
 from mdit_py_plugins.texmath import index as main
@@ -206,3 +211,202 @@ def test_fenced_math_block_redos(delimiters):
     """An unclosed ``` ```math ``` fence must not trigger catastrophic backtracking."""
     md = MarkdownIt("commonmark").use(texmath_plugin, delimiters=delimiters)
     md.render("```math\n" + " " * 20000)
+
+
+@pytest.mark.parametrize(
+    ("delimiters", "source", "expected"),
+    [
+        ("brackets", "\\(a \\(b", []),
+        ("brackets", "\\(a \\(b \\)", ["a \\(b "]),
+        ("brackets", "\\(\\)", []),
+        ("brackets", "\\(\\)\\)", ["\\)"]),
+        ("brackets", "x \\(a\\) y \\(b", ["a"]),
+        ("brackets", "\\(a\nb\\)", ["a\nb"]),
+        ("brackets", "\\(a\\)\\(b", ["a"]),
+        ("gitlab", "$`a $`b", []),
+        ("gitlab", "$`a $`b `$", ["a $`b "]),
+        ("gitlab", "$`a\n`$", []),
+        ("gitlab", "$``$", []),
+        ("gitlab", "$```$", ["`"]),
+        ("gitlab", "x $`a`$ y $`b", ["a"]),
+        ("gitlab", "$`a`$$`b`$", ["a", "b"]),
+    ],
+)
+def test_inline_closing_delimiter(delimiters, source, expected):
+    """Which opening tags close, and where, for the rules that look ahead for the closer.
+
+    An opening tag with no closing delimiter after it is text,
+    and one with several closes at the first that leaves at least one character of math;
+    an inline ``gitlab`` math cannot span a line.
+    These pin the output the linear-time lookahead must keep.
+    """
+    md = MarkdownIt("commonmark").use(texmath_plugin, delimiters=delimiters)
+    [inline] = [t for t in md.parse(source) if t.type == "inline"]
+    assert [t.content for t in inline.children if t.type == "math_inline"] == expected
+
+
+def test_closer_search_is_per_source():
+    """The memoised closer search answers only for the source it searched.
+
+    A renderer is reused across documents, and a source rendered again is searched
+    again from its start, so neither may reuse an answer it does not hold for.
+    """
+    md = MarkdownIt("commonmark").use(texmath_plugin, delimiters="brackets")
+    assert "<eq>" not in md.render("\\(a")
+    assert "<eq>a</eq>" in md.render("\\(a\\)")
+    source = "\\(a\\)\\(b"
+    assert md.render(source) == md.render(source) == "<p><eq>a</eq>(b</p>\n"
+
+
+@pytest.mark.parametrize(
+    "anchor",
+    ["", "^", "\\A", "(?s)^"],
+    ids=["plain", "caret", "backslash-A", "flags-caret"],
+)
+def test_custom_rule_pattern(anchor):
+    """A custom rule matches at its opening tag, with or without a leading anchor.
+
+    Rules were matched against a slice of the source starting at the opening tag,
+    where a leading ``^`` or ``\\A`` always matched; they are now matched in place,
+    so that anchor (after any inline flags) is dropped from a rule written for the slice.
+    The block rule runs in a list item, where the opening tag is not at a line start.
+    """
+    inline_rule = {
+        "name": "math_inline",
+        "rex": re.compile(anchor + r"@@(.+?)@@"),
+        "tmpl": "<eq>{0}</eq>",
+        "tag": "@@",
+    }
+    block_rule = {
+        "name": "math_block",
+        "rex": re.compile(anchor + r"%%([\s\S]+?)%%", re.MULTILINE),
+        "tmpl": "<section>{0}</section>",
+        "tag": "%%",
+    }
+    md = MarkdownIt("commonmark")
+    md.inline.ruler.before("escape", "at_math", main.make_inline_func(inline_rule))
+    md.block.ruler.before("fence", "pct_math", main.make_block_func(block_rule))
+    tokens = md.parse("x @@a@@ y\n\n- %%b%%\n")
+    [inline] = [t for t in tokens if t.type == "inline"]
+    assert [(t.type, t.content) for t in inline.children if "math" in t.type] == [
+        ("math_inline", "a")
+    ]
+    assert [(t.type, t.content) for t in tokens if "math" in t.type] == [
+        ("math_block", "b")
+    ]
+
+
+def _render_seconds(md: MarkdownIt, source: str) -> float:
+    """Time one render in CPU seconds, with the garbage collector paused.
+
+    CPU time rather than wall time, so other processes on a busy machine do not count.
+    """
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        start = time.process_time()
+        md.render(source)
+        return time.process_time() - start
+    finally:
+        if gc_was_enabled:
+            gc.enable()
+
+
+def _assert_linear(md: MarkdownIt, unit: str, tail: str, small_run: int) -> None:
+    """Assert that ``unit * n + tail`` renders in time linear in ``n``.
+
+    The check compares two sizes instead of asserting a time budget,
+    so it does not depend on how fast the machine is:
+    four times the input takes about 4x as long when parsing is linear,
+    and about 16x when it is quadratic.
+    The two sizes are timed in alternation and the fastest of each kept,
+    stopping once the ratio holds or the renders have taken 15 seconds in all,
+    so one slow sample (a busy machine) does not fail the test,
+    while a quadratic parse is slow on every sample.
+    The small input is rendered once untimed first,
+    so a JIT's warm-up (PyPy) does not inflate its time and hide a quadratic.
+    """
+    small_source = unit * small_run + tail
+    large_source = unit * 4 * small_run + tail
+    md.render(small_source)
+    small = large = float("inf")
+    spent = 0.0
+    for _ in range(20):
+        small_sample = _render_seconds(md, small_source)
+        large_sample = _render_seconds(md, large_source)
+        small, large = min(small, small_sample), min(large, large_sample)
+        spent += small_sample + large_sample
+        if large < 8 * small or spent > 15:
+            break
+    assert large < 8 * small, (
+        f"{small_run} x {unit!r}: {small:.4f}s, {4 * small_run} x: {large:.4f}s "
+        f"({large / small:.1f}x); the math parse is super-linear"
+    )
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    ("delimiters", "unit", "tail"),
+    [
+        pytest.param(
+            "brackets",
+            "\\(a ",
+            "",
+            id="brackets-unclosed",
+            # each unclosed \( is an escape, and before 4.1.0 markdown-it-py itself
+            # joined the resulting text in quadratic time, which this would measure
+            marks=pytest.mark.skipif(
+                Version(mdit_version) < Version("4.1.0"),
+                reason="markdown-it-py < 4.1.0 joins escaped text in quadratic time",
+            ),
+        ),
+        pytest.param("gitlab", "$`a ", "", id="gitlab-unclosed"),
+        pytest.param("gitlab", "$`a ", "\n`$", id="gitlab-closed-on-next-line"),
+    ],
+)
+def test_inline_unclosed_is_linear(delimiters, unit, tail):
+    """Many inline opening tags that never close parse in linear time.
+
+    Each opening tag searched the rest of the paragraph for its closing delimiter,
+    so the parse was quadratic in their number (seconds at tens of kilobytes).
+    A ``gitlab`` closer on a later line cannot close any of them,
+    since inline math cannot span a line.
+    """
+    md = MarkdownIt("commonmark").use(texmath_plugin, delimiters=delimiters)
+    _assert_linear(md, unit, tail, 8000)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    "unit",
+    [
+        pytest.param("\\[ a\n\n", id="paragraphs"),
+        pytest.param("- \\[ a\n\n", id="list-items"),
+    ],
+)
+def test_block_unclosed_is_linear(unit):
+    """Many ``\\[`` blocks that never close parse in linear time.
+
+    Each block opening tag searched the rest of the document for ``\\]``,
+    so the parse was quadratic in their number.
+    """
+    md = MarkdownIt("commonmark").use(texmath_plugin, delimiters="brackets")
+    _assert_linear(md, unit, "", 4000)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    ("unit", "tail"),
+    [
+        pytest.param("> \\[ a\n>\n", "\n\\]", id="blockquote"),
+        pytest.param("- > \\[ a\n  >\n", "\n\\]", id="list-blockquote"),
+    ],
+)
+def test_block_closed_outside_container_is_linear(unit, tail):
+    """``\\[`` blocks whose only ``\\]`` lies past their container parse in linear time.
+
+    Such a match is rejected, as it would end outside the container,
+    but each block scanned to that ``\\]`` first, so the parse was quadratic.
+    """
+    md = MarkdownIt("commonmark").use(texmath_plugin, delimiters="brackets")
+    _assert_linear(md, unit, tail, 2000)

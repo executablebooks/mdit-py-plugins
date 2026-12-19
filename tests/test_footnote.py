@@ -499,6 +499,60 @@ def test_inline_footnote_ids(
             assert "named body" in rendered
 
 
+@pytest.mark.parametrize(
+    "doc_id,ident",
+    [
+        pytest.param('"><xss>', "-&quot;&gt;&lt;xss&gt;-", id="tag-breakout"),
+        pytest.param('a" onxss="1', "-a&quot; onxss=&quot;1-", id="quote-breakout"),
+        # benign: the same attribute value as before, now well-formed
+        pytest.param("a&b", "-a&amp;b-", id="ampersand"),
+        pytest.param("doc1", "-doc1-", id="plain"),
+    ],
+)
+def test_doc_id_is_escaped(doc_id: str, ident: str) -> None:
+    """``env["docId"]`` must not break out of the ``id`` and ``href`` attributes.
+
+    The anchor name is interpolated into ``id="fn..."``, ``id="fnref..."`` and
+    ``href="#fn..."`` by the footnote renderers, and used to be emitted as
+    given, so a ``docId`` taken from document text injected markup even with
+    ``html=False``.
+    """
+    md = MarkdownIt("commonmark", {"html": False}).use(footnote_plugin)
+    md.options["xhtmlOut"] = False
+    text = md.render("r[^a]\n\n[^a]: n\n", {"docId": doc_id})
+    assert text == (
+        '<p>r<sup class="footnote-ref">'
+        f'<a href="#fn{ident}1" id="fnref{ident}1">[1]</a></sup></p>\n'
+        '<hr class="footnotes-sep">\n'
+        '<section class="footnotes">\n'
+        '<ol class="footnotes-list">\n'
+        f'<li id="fn{ident}1" class="footnote-item"><p>n '
+        f'<a href="#fnref{ident}1" class="footnote-backref">\u21a9\ufe0e</a></p>\n'
+        "</li>\n"
+        "</ol>\n"
+        "</section>\n"
+    )
+
+
+def test_doc_id_is_escaped_for_overriding_renderers() -> None:
+    """A replacement renderer that keeps the default anchor name rule is covered too.
+
+    Replacing ``footnote_ref``, ``footnote_open`` or ``footnote_anchor`` is how
+    markdown-it-footnote documents customising the output, and such a renderer
+    interpolates the name as it gets it, so the name must already be escaped.
+    """
+    md = MarkdownIt().use(footnote_plugin)
+
+    def footnote_ref(self, tokens, idx, options, env):
+        ident = self.rules["footnote_anchor_name"](tokens, idx, options, env)
+        return f'<a href="#fn{ident}">*</a>'
+
+    md.add_render_rule("footnote_ref", footnote_ref)
+    text = md.render("r[^a]\n\n[^a]: n\n", {"docId": '"><img src=x>'})
+    assert "<img" not in text
+    assert '<a href="#fn-&quot;&gt;&lt;img src=x&gt;-1">*</a>' in text
+
+
 @pytest.mark.parametrize("line,title,input,expected", read_fixture_file(FIXTURE_PATH))
 def test_all(line, title, input, expected):
     md = MarkdownIt().use(

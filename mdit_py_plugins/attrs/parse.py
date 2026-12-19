@@ -96,30 +96,50 @@ class ParseError(Exception):
         super().__init__(msg + f" at position {pos}")
 
 
-def parse(string: str) -> tuple[int, dict[str, str]]:
-    """Parse attributes from start of string.
+def parse(
+    string: str, *, start: int = 0, end: int | None = None
+) -> tuple[int, dict[str, str]]:
+    """Parse attributes from the start of a string.
 
-    :returns: (length of parsed string, dict of attributes)
+    The attributes are read in place from ``string[start:end]``,
+    so a caller scanning a long text can parse at an offset into it,
+    without copying the rest of the text.
+
+    :param string: The string to read from.
+    :param start: The index at which the attributes (their opening ``{``) begin.
+    :param end: The index at which reading stops (default: the end of the string).
+        A comment that no ``%`` closes before ``end`` instead ends
+        at its next ``}``, which also ends the attributes.
+    :returns: (index of the closing ``}`` in ``string``, dict of attributes);
+        with the default ``start`` of 0, this index is also
+        the length of the parsed text less one.
     :raises ParseError: if the attributes are malformed,
-        or the string ends before the closing `}`
+        or ``end`` is reached before the closing ``}``
+        (its ``pos`` is an index in ``string``)
+    :raises ValueError: if ``start`` or ``end`` is negative
     """
-    pos = 0
+    if start < 0 or (end is not None and end < 0):
+        raise ValueError("start and end must not be negative")
+    if end is None or end > len(string):
+        end = len(string)
+    pos = start
     state: State = State.START
     tokens = TokenState()
-    # found once, so that checking for a later `%` at each `}` does not
-    # rescan the rest of the string (which would be quadratic in its length)
-    last_percent = string.rfind("%")
-    while pos < len(string):
-        if (
-            state == State.SCANNING_COMMENT
-            and string[pos] == "}"
-            and pos > last_percent
-        ):
-            # a comment ends at the next `%`, but there is none left to close it,
-            # so this `}` ends both the comment and the attributes
-            state = State.DONE
-        else:
-            state = HANDLERS[state](string[pos], pos, tokens)
+    # Whether a `}` in a comment ends it depends on whether a `%` follows.
+    # The next `%` is looked up only at such a `}`, and only once it has been passed,
+    # so no part of the string is searched twice
+    # (-1: there is no `%` before `end`; None: not looked up yet).
+    next_percent: int | None = None
+    while pos < end:
+        char = string[pos]
+        if state == State.SCANNING_COMMENT and char == "}":
+            if next_percent is None or 0 <= next_percent < pos:
+                next_percent = string.find("%", pos + 1, end)
+            if next_percent < 0:
+                # a comment ends at the next `%`, but there is none left to close it,
+                # so this `}` ends both the comment and the attributes
+                return pos, tokens.compile(string)
+        state = HANDLERS[state](char, pos, tokens)
         if state == State.DONE:
             return pos, tokens.compile(string)
         pos = pos + 1

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Callable, Sequence
 import re
 from typing import TYPE_CHECKING
+from weakref import WeakKeyDictionary
 
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import escapeHtml
@@ -71,6 +73,9 @@ def amsmath_plugin(
         a_2=b_2+c_2-d_2+e_2
         \\end{gather*}
 
+    The ``amsmath`` token's ``map`` spans the entire environment, from the
+    opening line up to (but excluding) the line after the closing tag.
+
     :param renderer: Function to render content, by default escapes HTML
 
     """
@@ -94,6 +99,38 @@ def amsmath_plugin(
         return f'<div class="math amsmath">\n{content}\n</div>\n'
 
     md.add_render_rule("amsmath", render_amsmath_block)
+
+
+RE_CLOSE = re.compile(r"\\end\{(" + "|".join(ENVIRONMENTS) + r")(\*?)\}$")
+
+# For each parser state: closing tag -> the sorted source lines that end with it.
+# Searching each opening line's block for its closing tag line by line takes
+# quadratic time on many unclosed environments, also inside nested containers,
+# where every level has its own block end.
+_CLOSING_LINES: WeakKeyDictionary[StateBlock, dict[str, list[int]]] = (
+    WeakKeyDictionary()
+)
+
+
+def _closing_lines(state: StateBlock) -> dict[str, list[int]]:
+    """For each closing tag, the sorted lines whose text ends with it.
+
+    Whole source lines are matched, not the content after any container prefix:
+    the two agree, since no container prefix (indentation, ``>``, list, footnote,
+    field or definition markers) can reach into a trailing ``\\end{...}``.
+    """
+    index = _CLOSING_LINES.get(state)
+    if index is None:
+        index = {}
+        src = state.src
+        start = 0
+        for line, end in enumerate(state.eMarks):
+            text = src[start:end].rstrip()
+            if text.endswith("}") and (m := RE_CLOSE.search(text)):
+                index.setdefault(m.group(0), []).append(line)
+            start = end + 1
+        _CLOSING_LINES[state] = index
+    return index
 
 
 def amsmath_block(
@@ -120,26 +157,20 @@ def amsmath_block(
     numbered = match_open.group(2)
     closing = rf"\end{{{match_open.group(1)}{match_open.group(2)}}}"
 
-    # start looking for the closing tag, including the current line
-    nextLine = startLine - 1
+    # a non-empty line with negative indent should stop the list:
+    # - \begin{align}
+    #  test
+    # (only the opening line is checked, as the closing tag is searched for below)
+    if state.sCount[startLine] < state.blkIndent:
+        return False
 
-    while True:
-        nextLine += 1
-        if nextLine >= endLine:
-            # reached the end of the block without finding the closing tag
-            return False
-
-        next_start = state.bMarks[nextLine] + state.tShift[nextLine]
-        next_end = state.eMarks[nextLine]
-        if next_start < first_end and state.sCount[nextLine] < state.blkIndent:
-            # non-empty line with negative indent should stop the list:
-            # - \begin{align}
-            #  test
-            return False
-
-        if state.src[next_start:next_end].rstrip().endswith(closing):
-            # found the closing tag
-            break
+    # the closing tag is on the first line from startLine that ends with it
+    lines = _closing_lines(state).get(closing, [])
+    i = bisect_left(lines, startLine)
+    if i == len(lines) or lines[i] >= endLine:
+        # no closing tag before the end of the block
+        return False
+    nextLine = lines[i]
 
     state.line = nextLine + 1
 
@@ -150,6 +181,6 @@ def amsmath_block(
             startLine, state.line, state.sCount[startLine], False
         )
         token.meta = {"environment": environment, "numbered": numbered}
-        token.map = [startLine, nextLine]
+        token.map = [startLine, state.line]
 
     return True

@@ -87,3 +87,20 @@ def test_target_label_is_html_escaped():
     text = md.render("(<img src=x onerror=alert(1)>)=")
     assert "<img" not in text
     assert "&lt;img src=x onerror=alert(1)&gt;" in text
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("> % abc\n>", "<blockquote>\n<!-- abc --></blockquote>\n"),
+        ("> % abc\n> ", "<blockquote>\n<!-- abc --></blockquote>\n"),
+        (
+            "> > % abc\n> >",
+            "<blockquote>\n<blockquote>\n<!-- abc --></blockquote>\n</blockquote>\n",
+        ),
+    ],
+)
+def test_comment_before_empty_last_line_in_blockquote(text, expected):
+    """An empty quoted line at the end of the source ends the comment."""
+    md = MarkdownIt("commonmark").use(myst_block_plugin)
+    assert md.render(text) == expected
