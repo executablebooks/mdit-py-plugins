@@ -49,7 +49,8 @@ def tasklists_plugin(
 
     :param enabled: True enables the rendered checkboxes
     :param label: True wraps the rendered list items in a <label> element for UX purposes,
-    :param label_after: True adds the <label> element after the checkbox.
+    :param label_after: With ``label=True``, put the label after the checkbox
+        and show the item's Markdown source as literal text.
     """
     disable_checkboxes = not enabled
     use_label_wrapper = label
@@ -94,7 +95,9 @@ def tasklists_plugin(
 
         if use_label_wrapper:
             if use_label_after:
-                token.children.pop()
+                # The label contains the entire source, which may span several
+                # inline tokens. Keep only the checkbox before it.
+                del token.children[1:]
 
                 # Replaced number generator from original plugin with uuid.
                 checklist_id = f"task-item-{uuid4()}"
