@@ -1,8 +1,46 @@
+from __future__ import annotations
+
+from weakref import WeakKeyDictionary
+
 from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock
 from markdown_it.rules_inline import StateInline
 
 from mdit_py_plugins.utils import is_code_block
+
+
+class _FindCache:
+    """``state.src.find(sub, pos, maximum)``, memoized per ``StateInline``.
+
+    Keyed by ``StateInline`` rather than a single-entry slot so nested inline
+    parses (such as image alt text) never evict the outer source's entry and
+    forward searches within compatible ``posMax`` bounds avoid rescanning.
+    """
+
+    __slots__ = ("_entries", "_sub", "_sub_len")
+
+    def __init__(self, sub: str) -> None:
+        self._sub = sub
+        self._sub_len = len(sub)
+        self._entries: WeakKeyDictionary[StateInline, tuple[str, int, int, int]] = (
+            WeakKeyDictionary()
+        )
+
+    def find(self, state: StateInline, pos: int, maximum: int) -> int:
+        src = state.src
+        entry = self._entries.get(state)
+        if entry is not None:
+            e_src, e_pos, e_max, e_found = entry
+            if e_src is src and e_pos <= pos:
+                if e_found == -1:
+                    if maximum <= e_max:
+                        return -1
+                elif pos <= e_found:
+                    return e_found if e_found + self._sub_len <= maximum else -1
+
+        found = src.find(self._sub, pos, maximum)
+        self._entries[state] = (src, pos, maximum, found)
+        return found
 
 
 def substitution_plugin(
@@ -19,36 +57,25 @@ def substitution_plugin(
         a {{ inline }} b
 
     """
+    valid_delims = len(start_delimiter) == 1 and len(end_delimiter) == 1
+    open_delim = start_delimiter * 2
+    close_delim = end_delimiter * 2
+    close_finder = _FindCache(close_delim)
 
     def _substitution_inline(state: StateInline, silent: bool) -> bool:
-        try:
-            if (
-                state.src[state.pos] != start_delimiter
-                or state.src[state.pos + 1] != start_delimiter
-            ):
-                return False
-        except IndexError:
+        if not valid_delims:
+            return False
+
+        maximum = state.posMax
+        if not state.src.startswith(open_delim, state.pos, maximum):
             return False
 
         pos = state.pos + 2
-        found_closing = False
-        while True:
-            try:
-                end = state.src.index(end_delimiter, pos)
-            except ValueError:
-                return False
-            try:
-                if state.src[end + 1] == end_delimiter:
-                    found_closing = True
-                    break
-            except IndexError:
-                return False
-            pos = end + 2
-
-        if not found_closing:
+        end = close_finder.find(state, pos, maximum)
+        if end == -1:
             return False
 
-        text = state.src[state.pos + 2 : end].strip()
+        text = state.src[pos:end].strip()
         state.pos = end + 2
 
         if silent:
