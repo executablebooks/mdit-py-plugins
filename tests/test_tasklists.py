@@ -45,12 +45,18 @@ def test_all(line, title, input, expected):
         ),
         pytest.param("- [x] a & b\n", " a &amp; b", id="ampersand"),
         pytest.param("- [ ] plain task\n", " plain task", id="plain"),
+        pytest.param("- [ ] a &amp; b\n", " a &amp;amp; b", id="entity"),
+        pytest.param("- [x] Use **bold**\n", " Use **bold**", id="emphasis"),
+        pytest.param("- [ ] [docs](site)\n", " [docs](site)", id="link"),
         pytest.param("- [ ]\tplain task\n", "\tplain task", id="tab-unchecked"),
         pytest.param("- [x]\tplain task\n", "\tplain task", id="tab-checked"),
     ],
 )
 def test_label_after_is_escaped(source, label):
     """The ``label_after`` label must not carry raw HTML from the source (#143).
+
+    The escaped source should appear only once, even if parsing it produced
+    multiple inline tokens. An entity is shown as written, not decoded.
 
     The label is built from the item's source text and emitted as an
     ``html_inline`` token, so it used to bypass ``html=False``.
@@ -67,17 +73,3 @@ def test_label_after_is_escaped(source, label):
         f'<label class="task-list-item-label" for="task-item-ID">{label}</label>'
         "</li>\n</ul>\n"
     )
-
-
-def test_label_after_entity_is_shown_literally():
-    """The ``label_after`` label is the item's raw source text, escaped (#143).
-
-    So a source entity is shown as written (``&amp;``), not decoded.
-    Only the label is asserted: the inline children before the last one
-    are also rendered outside the label, which is a separate, existing issue.
-    """
-    md = MarkdownIt("commonmark", {"html": False}).use(
-        tasklists_plugin, label=True, label_after=True
-    )
-    labels = re.findall(r"<label [^>]*>(.*?)</label>", md.render("- [ ] a &amp; b\n"))
-    assert labels == [" a &amp;amp; b"]

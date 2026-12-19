@@ -1,5 +1,10 @@
 # Change Log
 
+## Unreleased
+
+- 🐛 FIX: With `label=True, label_after=True`, `tasklists` now renders the item text only once.
+  A link at the end of an item no longer leaves an unclosed `<a>` before the label.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.
