@@ -20,6 +20,7 @@ from mdit_py_plugins.colon_fence import colon_fence_plugin
 from mdit_py_plugins.container import container_plugin
 from mdit_py_plugins.deflist import deflist_plugin
 from mdit_py_plugins.dollarmath import dollarmath_plugin
+from mdit_py_plugins.fancy_list import fancy_list_plugin
 from mdit_py_plugins.field_list import fieldlist_plugin
 from mdit_py_plugins.footnote import footnote_plugin
 from mdit_py_plugins.front_matter import front_matter_plugin
@@ -74,6 +75,7 @@ BLOCK_PLUGINS: dict[str, tuple[Callable[[MarkdownIt], None], tuple[str, ...]]] =
     "container": (_container, ("::: name", ":::: name\na")),
     "deflist": (deflist_plugin, ("Term\n: def", "Term\n:")),
     "dollarmath": (dollarmath_plugin, ("$$", "$$ a", "$$\na")),
+    "fancy_list": (fancy_list_plugin, ("a)", "A.  item", "iv.")),
     "field_list": (fieldlist_plugin, (":a: b", ":a:")),
     "footnote": (footnote_plugin, ("[^1]: a", "[^1]:")),
     "front_matter": (front_matter_plugin, ("---", "---\na: b")),

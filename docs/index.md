@@ -135,6 +135,29 @@ lines or indentation, and close the block with another `---` line.
 .. autofunction:: mdit_py_plugins.deflist.deflist_plugin
 ```
 
+## Fancy ordered lists
+
+`fancy_list_plugin` supports mixed numbering in nested lists, such as articles
+with alphabetic paragraphs and Roman-numbered clauses.
+
+```markdown
+1. Rights
+   a) Notice
+      i. Early
+      ii. Late
+   b) Consent
+2. Duties
+```
+
+A change of case, numbering style or delimiter starts a new list. A single
+capital followed by a period needs two spaces before the item text, so
+`B. Russell` stays in a paragraph. Use `#)` or `#.` to continue a list
+without spelling out the next number.
+
+```{eval-rst}
+.. autofunction:: mdit_py_plugins.fancy_list.fancy_list_plugin
+```
+
 ## Task lists
 
 ```{eval-rst}
