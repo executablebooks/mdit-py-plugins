@@ -120,20 +120,14 @@ def test_myst_role_respects_pos_max():
 
 def test_myst_role_closing_tick_matching():
     md = MarkdownIt("commonmark").use(myst_role_plugin)
-    assert (
-        md.render("{a}`x`").strip()
-        == '<p><code class="myst role">{a}[x]</code></p>'
-    )
+    assert md.render("{a}`x`").strip() == '<p><code class="myst role">{a}[x]</code></p>'
     assert (
         md.render("{a}``x`y```").strip()
         == '<p><code class="myst role">{a}[x`y]</code>`</p>'
     )
     assert md.render("{a}``").strip() == "<p>{a}``</p>"
     assert md.render("{a}`` ").strip() == "<p>{a}``</p>"
-    assert (
-        md.render("{a}` `").strip()
-        == '<p><code class="myst role">{a}[ ]</code></p>'
-    )
+    assert md.render("{a}` `").strip() == '<p><code class="myst role">{a}[ ]</code></p>'
     # Reuse the same MarkdownIt instance across distinct inputs.
     assert (
         md.render("{b}`second`").strip()
