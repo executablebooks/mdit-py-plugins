@@ -312,13 +312,20 @@ def _render_seconds(md: MarkdownIt, source: str) -> float:
             gc.enable()
 
 
-def _assert_linear(md: MarkdownIt, unit: str, tail: str, small_run: int) -> None:
+def _assert_linear(
+    md: MarkdownIt,
+    unit: str,
+    tail: str,
+    small_run: int,
+    factor: int = 4,
+    limit: float = 8,
+) -> None:
     """Assert that ``unit * n + tail`` renders in time linear in ``n``.
 
     The check compares two sizes instead of asserting a time budget,
     so it does not depend on how fast the machine is:
-    four times the input takes about 4x as long when parsing is linear,
-    and about 16x when it is quadratic.
+    ``factor`` times the input takes about ``factor`` times as long when parsing
+    is linear, and about ``factor`` squared times as long when it is quadratic.
     The two sizes are timed in alternation and the fastest of each kept,
     stopping once the ratio holds or the renders have taken 15 seconds in all,
     so one slow sample (a busy machine) does not fail the test,
@@ -327,7 +334,7 @@ def _assert_linear(md: MarkdownIt, unit: str, tail: str, small_run: int) -> None
     so a JIT's warm-up (PyPy) does not inflate its time and hide a quadratic.
     """
     small_source = unit * small_run + tail
-    large_source = unit * 4 * small_run + tail
+    large_source = unit * factor * small_run + tail
     md.render(small_source)
     small = large = float("inf")
     spent = 0.0
@@ -336,11 +343,12 @@ def _assert_linear(md: MarkdownIt, unit: str, tail: str, small_run: int) -> None
         large_sample = _render_seconds(md, large_source)
         small, large = min(small, small_sample), min(large, large_sample)
         spent += small_sample + large_sample
-        if large < 8 * small or spent > 15:
+        if large < limit * small or spent > 15:
             break
-    assert large < 8 * small, (
-        f"{small_run} x {unit!r}: {small:.4f}s, {4 * small_run} x: {large:.4f}s "
-        f"({large / small:.1f}x); the math parse is super-linear"
+    assert large < limit * small, (
+        f"{small_run} x {unit!r}: {small:.4f}s, {factor * small_run} x: "
+        f"{large:.4f}s ({large / small:.1f}x > {limit}x); "
+        "the math parse is super-linear"
     )
 
 
@@ -410,3 +418,25 @@ def test_block_closed_outside_container_is_linear(unit, tail):
     """
     md = MarkdownIt("commonmark").use(texmath_plugin, delimiters="brackets")
     _assert_linear(md, unit, tail, 2000)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    ("delimiters", "unit", "tail"),
+    [
+        pytest.param("brackets", "![\\(]", "\n\n[\\(]: /u", id="brackets-image-alt"),
+        pytest.param("gitlab", "![$`x`]", "\n\n[$`x`]: /u", id="gitlab-image-alt"),
+    ],
+)
+def test_closer_search_is_per_state(delimiters, unit, tail):
+    """A nested inline parse must not evict the outer source's closer search.
+
+    Image alt text is parsed as a nested inline state with its own source.
+    Each shortcut reference image here has an unclosed opener in its alt text,
+    so the outer label scan and the nested parse both search for the closer
+    while alternating sources.  A single shared cache entry lost the outer
+    answer at every image and rescanned the rest of the document, making the
+    parse quadratic.
+    """
+    md = MarkdownIt("commonmark").use(texmath_plugin, delimiters=delimiters)
+    _assert_linear(md, unit, tail, 8000, factor=8, limit=12)
