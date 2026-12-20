@@ -1,6 +1,8 @@
+import gc
 from pathlib import Path
 import re
 from textwrap import dedent
+import time
 
 from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock
@@ -551,6 +553,50 @@ def test_doc_id_is_escaped_for_overriding_renderers() -> None:
     text = md.render("r[^a]\n\n[^a]: n\n", {"docId": '"><img src=x>'})
     assert "<img" not in text
     assert '<a href="#fn-&quot;&gt;&lt;img src=x&gt;-1">*</a>' in text
+
+
+def _render_seconds(md: MarkdownIt, source: str) -> float:
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        start = time.process_time()
+        md.render(source)
+        return time.process_time() - start
+    finally:
+        if gc_was_enabled:
+            gc.enable()
+
+
+@pytest.mark.timeout(60)
+def test_unclosed_refs_are_linear():
+    """Many unclosed ``[^`` openings parse in linear time.
+
+    Each ``[^`` used to scan the rest of the paragraph for ``]``, a space or a
+    newline, so a run of openings with no closing character was quadratic.
+    """
+    md = MarkdownIt("commonmark").use(footnote_plugin)
+    unit = "[^"
+    tail = "\n\n[^a]: x"
+    small_run = 1000
+    small_source = unit * small_run + tail
+    large_source = unit * (4 * small_run) + tail
+    md.render(small_source)
+    small = large = float("inf")
+    spent = 0.0
+    for _ in range(20):
+        small_sample = _render_seconds(md, small_source)
+        large_sample = _render_seconds(md, large_source)
+        if small_sample > 0:
+            small = min(small, small_sample)
+        large = min(large, large_sample)
+        spent += small_sample + large_sample
+        if (small != float("inf") and large < 8 * small) or spent > 15:
+            break
+    limit = 0.05 if small == float("inf") else max(8 * small, 0.05)
+    ratio = f" ({large / small:.1f}x)" if small != float("inf") and small > 0 else ""
+    assert large < limit, (
+        f"{small_run} x {unit!r}: {small:.4f}s, {4 * small_run} x: {large:.4f}s{ratio}"
+    )
 
 
 @pytest.mark.parametrize("line,title,input,expected", read_fixture_file(FIXTURE_PATH))
