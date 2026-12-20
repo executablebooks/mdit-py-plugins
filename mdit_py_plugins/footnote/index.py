@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from functools import partial
 from typing import TYPE_CHECKING, TypedDict
+from weakref import WeakKeyDictionary
 
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import escapeHtml
@@ -97,6 +98,50 @@ def _data_from_env(env: EnvType) -> _FootnoteData:
     footnotes.setdefault("refs", {})
     footnotes.setdefault("list", {})
     return footnotes  # type: ignore[no-any-return]
+
+
+class _LabelEndCache:
+    """Find the next ``]``, space or newline in a state's source, memoised.
+
+    A footnote reference label ends at the first of these characters.  Scanning
+    for it from every ``[^`` in a paragraph made the parse quadratic when many
+    openings had no such character nearby (or at all), so each answer is
+    reused for later positions up to the one it found.  Entries are keyed by
+    ``StateInline`` so nested inline parses never evict the outer source's.
+    """
+
+    __slots__ = ("_entries",)
+
+    def __init__(self) -> None:
+        self._entries: WeakKeyDictionary[StateInline, tuple[str, int, int, int]] = (
+            WeakKeyDictionary()
+        )
+
+    def find(self, state: StateInline, pos: int, maximum: int) -> int:
+        """Index of the first ``]``, space or newline at or after ``pos``, or -1.
+
+        Only characters before ``maximum`` are considered.
+        """
+        src = state.src
+        entry = self._entries.get(state)
+        if entry is not None:
+            entry_src, entry_pos, entry_max, entry_found = entry
+            if entry_src is src and entry_pos <= pos:
+                if entry_found == -1:
+                    if maximum <= entry_max:
+                        return -1
+                elif pos <= entry_found < maximum:
+                    return entry_found
+        found = -1
+        for term in ("]", " ", "\n"):
+            index = src.find(term, pos, maximum)
+            if index != -1 and (found == -1 or index < found):
+                found = index
+        self._entries[state] = (src, pos, maximum, found)
+        return found
+
+
+_LABEL_END_CACHE = _LabelEndCache()
 
 
 # ## RULES ##
@@ -263,17 +308,11 @@ def footnote_ref(
     if state.src[start + 1] != "^":
         return False
 
-    pos = start + 2
-    while pos < maximum:
-        if state.src[pos] in (" ", "\n"):
-            return False
-        if state.src[pos] == "]":
-            break
-        pos += 1
+    pos = _LABEL_END_CACHE.find(state, start + 2, maximum)
+    if pos == -1 or state.src[pos] in (" ", "\n"):
+        return False
 
     if pos == start + 2:  # no empty footnote labels
-        return False
-    if pos >= maximum:
         return False
     pos += 1
 
