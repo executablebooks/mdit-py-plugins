@@ -1,5 +1,7 @@
+import gc
 from pathlib import Path
 from textwrap import dedent
+import time
 
 from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock
@@ -111,6 +113,57 @@ def test_block_in_blockquote_allow_blank_lines():
     math_tokens = [t for t in tokens if t.type.startswith("math")]
     assert [t.type for t in math_tokens] == ["math_block"]
     assert math_tokens[0].content == "\na\n\nb\n"
+
+
+def _render_seconds(md: MarkdownIt, source: str) -> float:
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        start = time.process_time()
+        md.render(source)
+        return time.process_time() - start
+    finally:
+        if gc_was_enabled:
+            gc.enable()
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    ("allow_blank_lines", "unit"),
+    [
+        pytest.param(True, "$$ a\n\n", id="blank-lines-allowed"),
+        pytest.param(True, "$$ a\n# x\n", id="heading-terminated"),
+        pytest.param(False, "$$ a\n# x\n", id="heading-terminated-no-blank-lines"),
+    ],
+)
+def test_many_unclosed_blocks_linear_time(allow_blank_lines, unit):
+    """Each unclosed ``$$`` opener re-scanned the rest of the document.
+
+    Opening lines that never close used to scan to the end of the document,
+    making many of them quadratic. A heading terminates the paragraph so the
+    parser tries the next opener again instead of consuming them all at once.
+    """
+    md = MarkdownIt("commonmark").use(
+        dollarmath_plugin, allow_blank_lines=allow_blank_lines
+    )
+    small_run = 500
+    small_source = unit * small_run
+    large_source = unit * (4 * small_run)
+    md.render(small_source)
+    small = large = float("inf")
+    spent = 0.0
+    for _ in range(20):
+        small_sample = _render_seconds(md, small_source)
+        large_sample = _render_seconds(md, large_source)
+        small, large = min(small, small_sample), min(large, large_sample)
+        spent += small_sample + large_sample
+        if large < 8 * small or spent > 15:
+            break
+    assert large < 8 * small, (
+        f"{small_run} x {unit!r}: {small:.4f}s, {4 * small_run} x: "
+        f"{large:.4f}s ({large / small:.1f}x); "
+        "the dollar math block parse is super-linear"
+    )
 
 
 @pytest.mark.parametrize(

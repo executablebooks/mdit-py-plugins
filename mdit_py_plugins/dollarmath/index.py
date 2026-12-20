@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Callable, Sequence
 import re
 from typing import TYPE_CHECKING, Any
+from weakref import WeakKeyDictionary
 
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import escapeHtml, isWhiteSpace
@@ -318,12 +320,106 @@ def _math_block_content(
     return "".join(parts)
 
 
+class _BlockLineIndex:
+    """Pre-indexed line events used to search for the end of a ``$$`` block.
+
+    The rule is tried at every ``$$`` opener, so scanning each following line
+    again made a document of unclosed openers quadratic. Closing lines and
+    blank lines are indexed once per parser state, and each search is a bisect.
+    """
+
+    __slots__ = (
+        "_blanks",
+        "_closer_data",
+        "_closers",
+        "_open_tokens",
+        "_quote_depth",
+        "_tokens_seen",
+    )
+
+    def __init__(self, state: StateBlock, allow_labels: bool) -> None:
+        src = state.src
+        e_marks = state.eMarks
+        self._closers: list[int] = []
+        self._closer_data: dict[int, tuple[int, str | None]] = {}
+        self._blanks: dict[int, list[int]] = {}
+        self._tokens_seen = 0
+        self._open_tokens: list[str] = []
+        self._quote_depth = 0
+
+        for line in range(len(e_marks) - 1):
+            line_start = 0 if line == 0 else e_marks[line - 1] + 1
+            text = src[line_start : e_marks[line]]
+            stripped = text.strip()
+
+            if stripped.endswith("$$"):
+                trailing = len(text) - len(text.rstrip())
+                self._closers.append(line)
+                self._closer_data[line] = (e_marks[line] - 2 - trailing, None)
+            elif not stripped:
+                self._blanks.setdefault(0, []).append(line)
+            else:
+                # Inside q blockquotes a line is blank only when its only
+                # non-space characters are the q stripped ``>`` markers.
+                compact = "".join(stripped.split())
+                if compact and all(char == ">" for char in compact):
+                    self._blanks.setdefault(len(compact), []).append(line)
+                elif allow_labels:
+                    eqno_match = DOLLAR_EQNO_REV.match(text[::-1])
+                    if eqno_match:
+                        self._closers.append(line)
+                        self._closer_data[line] = (
+                            e_marks[line] - eqno_match.end(),
+                            eqno_match.group(1)[::-1],
+                        )
+
+    def quote_depth(self, state: StateBlock) -> int:
+        # Block tokens are only appended while blocks are parsed, so replaying
+        # the new tokens keeps the count of open blockquote containers.
+        tokens = state.tokens
+        seen = self._tokens_seen
+        for token in tokens[seen:]:
+            if token.nesting == 1:
+                self._open_tokens.append(token.type)
+                if token.type in ("blockquote_open", "alert_open"):
+                    self._quote_depth += 1
+            elif (
+                token.nesting == -1
+                and self._open_tokens
+                and self._open_tokens.pop() in ("blockquote_open", "alert_open")
+            ):
+                self._quote_depth -= 1
+        self._tokens_seen = len(tokens)
+        return self._quote_depth
+
+    def find_closer(
+        self, start_line: int, end_line: int, quote_depth: int, allow_blank_lines: bool
+    ) -> int | None:
+        idx = bisect_right(self._closers, start_line)
+        if idx >= len(self._closers):
+            return None
+        closer = self._closers[idx]
+        if closer >= end_line:
+            return None
+        if not allow_blank_lines:
+            blanks = self._blanks.get(quote_depth)
+            if blanks is not None:
+                blank_idx = bisect_right(blanks, start_line)
+                if blank_idx < len(blanks) and blanks[blank_idx] < closer:
+                    return None
+        return closer
+
+    def closer_end_and_label(self, line: int) -> tuple[int, str | None]:
+        return self._closer_data[line]
+
+
 def math_block_dollar(
     allow_labels: bool = True,
     label_normalizer: Callable[[str], str] | None = None,
     allow_blank_lines: bool = False,
 ) -> Callable[[StateBlock, int, int, bool], bool]:
     """Generate block dollar rule."""
+    line_indexes: WeakKeyDictionary[StateBlock, _BlockLineIndex] = WeakKeyDictionary()
 
     def _math_block_dollar(
         state: StateBlock, startLine: int, endLine: int, silent: bool
@@ -371,36 +467,19 @@ def math_block_dollar(
 
         # search for end of block on subsequent line
         if not haveEndMarker:
-            while True:
-                nextLine += 1
-                if nextLine >= endLine:
-                    break
+            line_index = line_indexes.get(state)
+            if line_index is None:
+                line_index = _BlockLineIndex(state, allow_labels)
+                line_indexes[state] = line_index
+            closer_line = line_index.find_closer(
+                startLine, endLine, line_index.quote_depth(state), allow_blank_lines
+            )
+            if closer_line is None:
+                return False
+            nextLine = closer_line
+            end, label = line_index.closer_end_and_label(nextLine)
 
-                start = state.bMarks[nextLine] + state.tShift[nextLine]
-                end = state.eMarks[nextLine]
-
-                lineText = state.src[start:end]
-
-                if lineText.strip().endswith("$$"):
-                    haveEndMarker = True
-                    end = end - 2 - (len(lineText) - len(lineText.strip()))
-                    break
-                if lineText.strip() == "" and not allow_blank_lines:
-                    break  # blank lines are not allowed within $$
-
-                # reverse the line and match
-                if allow_labels:
-                    eqnoMatch = DOLLAR_EQNO_REV.match(lineText[::-1])
-                    if eqnoMatch:
-                        haveEndMarker = True
-                        label = eqnoMatch.group(1)[::-1]
-                        end = end - eqnoMatch.end()
-                        break
-
-        if not haveEndMarker:
-            return False
-
-        state.line = nextLine + (1 if haveEndMarker else 0)
+        state.line = nextLine + 1
 
         token = state.push("math_block_label" if label else "math_block", "math", 0)
         token.block = True
