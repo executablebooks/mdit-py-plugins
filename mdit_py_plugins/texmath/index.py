@@ -5,6 +5,7 @@ from functools import lru_cache
 import re
 from re import Match
 from typing import TYPE_CHECKING, Any, TypedDict
+from weakref import WeakKeyDictionary
 
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import charCodeAt, escapeHtml
@@ -91,27 +92,34 @@ class RuleDictType(_RuleDictReqType, total=False):
 
 
 class _FindCache:
-    """``src.find(sub, pos)``, remembering the last answer.
+    """``src.find(sub, pos)``, remembering the last answer for each parser state.
 
     The answer for ``pos`` is also the answer for every position
     from ``pos`` up to the index it found (or past ``pos``, if there was none),
     so as a rule moves forward through a source,
     each character is searched about once.
-    The entry is one tuple, replaced whole,
-    so a renderer shared between threads only ever recomputes it.
-    The entry holds a reference to the last source searched
-    (a ``str`` cannot be referenced weakly),
-    so that string stays alive until the rule next runs on another source.
+    Each entry is one tuple, replaced whole, so a renderer shared between
+    threads only ever recomputes it.
+    The entries are keyed by the parser state, so a nested inline parse (image
+    alt text) cannot evict the answer for the outer source and make it rescan
+    the rest of that source at every opening tag.
+    An entry holds a reference to the source it searched
+    (a ``str`` cannot be referenced weakly), so the string stays alive
+    as long as the state does.
     """
 
-    __slots__ = ("_entry", "_sub")
+    __slots__ = ("_entries", "_sub")
 
     def __init__(self, sub: str) -> None:
         self._sub = sub
-        self._entry: tuple[str, int, int] | None = None
+        self._entries: WeakKeyDictionary[
+            StateInline | StateBlock, tuple[str, int, int]
+        ] = WeakKeyDictionary()
 
-    def find(self, src: str, pos: int) -> int:
-        entry = self._entry
+    def find(self, state: StateInline | StateBlock | None, src: str, pos: int) -> int:
+        if state is None:
+            return src.find(self._sub, pos)
+        entry = self._entries.get(state)
         if (
             entry is not None
             and entry[0] is src
@@ -120,7 +128,7 @@ class _FindCache:
         ):
             return entry[2]
         found = src.find(self._sub, pos)
-        self._entry = (src, pos, found)
+        self._entries[state] = (src, pos, found)
         return found
 
 
@@ -144,18 +152,25 @@ class _Closer:
         self._close = _FindCache(rule["close"])
         self._newline = _FindCache("\n") if rule.get("single_line") else None
 
-    def can_match(self, src: str, begin: int, last: int | None = None) -> bool:
+    def can_match(
+        self,
+        state: StateInline | StateBlock | None,
+        src: str,
+        begin: int,
+        last: int | None = None,
+    ) -> bool:
         """Whether a match at ``begin`` is possible.
 
+        :param state: the parser state, keying the memoised searches
         :param last: if given, the match must also end at or before this index,
             so the first closing delimiter must too
         """
-        close = self._close.find(src, begin + self._start)
+        close = self._close.find(state, src, begin + self._start)
         if close == -1 or (last is not None and close + self._last > last):
             return False
         if self._newline is None:
             return True
-        newline = self._newline.find(src, begin)
+        newline = self._newline.find(state, src, begin)
         return newline == -1 or newline > close
 
 
@@ -184,11 +199,14 @@ def applyRule(
     inBlockquote: bool,
     closer: _Closer | None = None,
     last: int | None = None,
+    *,
+    state: StateInline | StateBlock | None = None,
 ) -> Match[str] | None:
     """Match ``rule`` at ``begin``; the match's positions index ``string``.
 
     :param closer: the rule's closing-delimiter check, if it has one
     :param last: with ``closer``, the index a match must end at or before
+    :param state: the parser state, keying ``closer``'s memoised searches
     """
     if not (
         string.startswith(rule["tag"], begin)
@@ -196,7 +214,7 @@ def applyRule(
     ):
         return None
 
-    if closer is not None and not closer.can_match(string, begin, last):
+    if closer is not None and not closer.can_match(state, string, begin, last):
         return None
 
     # match in place: a slice would copy the rest of the source for every opening tag
@@ -219,7 +237,7 @@ def make_inline_func(rule: RuleDictType) -> Callable[[StateInline, bool], bool]:
     closer = _Closer(rule) if "close" in rule else None
 
     def _func(state: StateInline, silent: bool) -> bool:
-        res = applyRule(rule, state.src, state.pos, False, closer)
+        res = applyRule(rule, state.src, state.pos, False, closer, state=state)
         if res:
             if not silent:
                 token = state.push(rule["name"], "math", 0)
@@ -249,6 +267,7 @@ def make_block_func(rule: RuleDictType) -> Callable[[StateBlock, int, int, bool]
             state.parentType == "blockquote",
             closer,
             state.eMarks[endLine - 1] if endLine <= len(state.eMarks) else None,
+            state=state,
         )
         if not res:
             return False
