@@ -103,6 +103,69 @@ def test_block_closed_outside_blockquote(delimiters, opening, closing):
 
 
 @pytest.mark.parametrize(
+    "delimiters,opening,closing",
+    [
+        ("brackets", "\\[", "\\]"),
+        ("dollars", "$$", "$$"),
+        ("kramdown", "$$", "$$"),
+        ("gitlab", "```math", "```"),
+        ("julia", "```math", "```"),
+    ],
+)
+@pytest.mark.parametrize("prefix", ["> ", "> > "])
+@pytest.mark.parametrize("eqno", ["", " (1)"])
+def test_block_in_blockquote_omits_prefixes(delimiters, opening, closing, prefix, eqno):
+    """A multi-line math block in a blockquote does not keep each line's ``>``."""
+    md = MarkdownIt("commonmark").use(texmath_plugin, delimiters=delimiters)
+    source = f"{opening}\na = 1\nb = 2\n{closing}{eqno}\n"
+    quoted = "".join(f"{prefix}{line}\n" for line in source.splitlines())
+
+    def math(src):
+        tokens = md.parse(src)
+        return [(t.type, t.content) for t in tokens if t.type.startswith("math")]
+
+    assert len(math(source)) == 1
+    assert math(quoted) == math(source)
+
+
+@pytest.mark.parametrize(
+    "delimiters,opening,closing",
+    [
+        ("brackets", "\\[", "\\]"),
+        ("dollars", "$$", "$$"),
+        ("kramdown", "$$", "$$"),
+        ("gitlab", "```math", "```"),
+        ("julia", "```math", "```"),
+    ],
+)
+@pytest.mark.parametrize("body", ["a\n\n", "a  \n", "a\n\nb\n"])
+@pytest.mark.parametrize("prefix", ["> ", "- > "])
+def test_block_in_blockquote_whitespace(delimiters, opening, closing, body, prefix):
+    """Blank lines and trailing spaces give the same math as outside a quote."""
+    md = MarkdownIt("commonmark").use(texmath_plugin, delimiters=delimiters)
+    source = f"{opening}\n{body}{closing}\n"
+    first, *rest = source.splitlines()
+    indent = "  > " if prefix == "- > " else prefix
+    quoted = "".join([f"{prefix}{first}\n", *(f"{indent}{line}\n" for line in rest)])
+
+    def math(src):
+        tokens = md.parse(src)
+        return [(t.type, t.content) for t in tokens if t.type.startswith("math")]
+
+    assert len(math(source)) == 1
+    assert math(quoted) == math(source)
+
+
+@pytest.mark.parametrize("delimiters", ["gitlab", "julia"])
+@pytest.mark.parametrize("tail", [">\n> ```", ">\t```"])
+def test_fence_in_blockquote_trims_before_closer(delimiters, tail):
+    """Nothing before a quoted closing fence ends up in the math."""
+    md = MarkdownIt("commonmark").use(texmath_plugin, delimiters=delimiters)
+    tokens = md.parse(f"> ```math\n> a\n{tail}\n")
+    assert [t.content for t in tokens if t.type == "math_block"] == ["a"]
+
+
+@pytest.mark.parametrize(
     "line,title,input,expected",
     read_fixture_file(FIXTURE_PATH.joinpath("texmath_dollar.md")),
 )
