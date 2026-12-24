@@ -266,7 +266,7 @@ def make_block_func(rule: RuleDictType) -> Callable[[StateBlock, int, int, bool]
         if not silent:
             token = state.push(rule["name"], "math", 0)
             token.block = True
-            token.content = res[1]
+            token.content = _block_math_content(state, res, begLine, line)
             token.info = res[len(res.groups())]
             token.markup = rule["tag"]
 
@@ -274,6 +274,27 @@ def make_block_func(rule: RuleDictType) -> Callable[[StateBlock, int, int, bool]
         return True
 
     return _func
+
+
+def _block_math_content(
+    state: StateBlock, match: Match[str], begLine: int, endLine: int
+) -> str:
+    """The math of ``match``, omitting parent container prefixes on each line."""
+    start, end = match.span(1)
+    parts: list[str] = []
+    for line in range(begLine + 1, endLine + 1):
+        line_start = state.eMarks[line - 1] + 1
+        if end <= line_start:
+            break
+        if end <= state.bMarks[line] and state.src[end].isspace():
+            # a fence pattern ended the math on the ``>`` before the closing
+            # fence: stop at the previous line and trim it, as outside a quote
+            parts.append(state.src[start : state.eMarks[line - 1]])
+            return "".join(parts).rstrip()
+        parts.append(state.src[start:line_start])
+        start = max(start, state.bMarks[line])
+    parts.append(state.src[start:end])
+    return "".join(parts)
 
 
 def dollar_pre(src: str, beg: int) -> bool:

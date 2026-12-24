@@ -386,6 +386,27 @@ display equation in blockquote. (valid=True)
 </blockquote>
 .
 
+display equation in blockquote, multi-line. (valid=True)
+.
+> formula
+>
+> $$
+> a+b=c
+> $$
+>
+> in blockquote.
+.
+<blockquote>
+<p>formula</p>
+<section>
+<eqn>
+a+b=c
+</eqn>
+</section>
+<p>in blockquote.</p>
+</blockquote>
+.
+
 mixed syntax:
 .
 $$
