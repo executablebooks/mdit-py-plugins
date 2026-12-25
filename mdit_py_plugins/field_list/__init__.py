@@ -153,14 +153,19 @@ def _fieldlist_rule(
             while _line < endLine:
                 # if start_of_content < end_of_content, then non-empty line
                 if (state.bMarks[_line] + state.tShift[_line]) < state.eMarks[_line]:
-                    if state.tShift[_line] <= state.blkIndent:
+                    # the column of the content, so that a tab is measured correctly
+                    # (blockquote sets it to -1 for a lazy continuation line)
+                    line_indent = state.sCount[_line]
+                    if line_indent < 0:
+                        line_indent = state.tShift[_line]
+                    if line_indent <= state.blkIndent:
                         # the line is not indented relative to the field marker,
                         # so it's the end of the field body
                         break
                     block_indent = (
-                        state.tShift[_line]
+                        line_indent
                         if block_indent is None
-                        else min(block_indent, state.tShift[_line])
+                        else min(block_indent, line_indent)
                     )
 
                 _line += 1
