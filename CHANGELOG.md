@@ -1,5 +1,11 @@
 # Change Log
 
+## Unreleased
+
+### 🐛 Fixes
+
+- 🐛 FIX: `tasklists`: do not render a link after the checkbox when a `[x]: …` reference definition matches the `[x]` marker
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.

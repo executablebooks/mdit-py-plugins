@@ -108,6 +108,26 @@ oedered.md:
 
 .
 
+Task list item marker matching a reference definition
+.
+- [x] done
+- [X] see [x] and [link](/other)
+- [x] [link](/other)
+- [ ] todo
+
+[x]: /url
+
+[x] elsewhere
+.
+<ul class="contains-task-list">
+<li class="task-list-item"><input class="task-list-item-checkbox" checked="checked" disabled="disabled" type="checkbox"> done</li>
+<li class="task-list-item"><input class="task-list-item-checkbox" checked="checked" disabled="disabled" type="checkbox"> see <a href="/url">x</a> and <a href="/other">link</a></li>
+<li class="task-list-item"><input class="task-list-item-checkbox" checked="checked" disabled="disabled" type="checkbox"> <a href="/other">link</a></li>
+<li class="task-list-item"><input class="task-list-item-checkbox" disabled="disabled" type="checkbox"> todo</li>
+</ul>
+<p><a href="/url">x</a> elsewhere</p>
+.
+
 Tab after task list item marker
 .
 + [x]	item 1
