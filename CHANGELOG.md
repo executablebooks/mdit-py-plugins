@@ -1,5 +1,12 @@
 # Change Log
 
+## Unreleased
+
+### 🐛 Fixed
+
+- `field_list`: measure the indentation of a field body in columns, so that a body indented with tabs is parsed like one indented with spaces.
+  Each tab was counted as one column: a paragraph could become a code block, and code blocks kept extra spaces.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.

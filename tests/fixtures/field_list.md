@@ -608,3 +608,40 @@ An escaped colon on a following line continues the field body:
 </dd>
 </dl>
 .
+
+A body indented with a tab, holding a code block:
+.
+:name:
+	paragraph
+
+		code
+.
+<dl class="field-list">
+<dt>name</dt>
+<dd>
+<p>paragraph</p>
+<pre><code>code
+</code></pre>
+</dd>
+</dl>
+.
+
+A field list indented with tabs in a list item:
+.
+1. item
+
+	:name:
+		body
+.
+<ol>
+<li>
+<p>item</p>
+<dl class="field-list">
+<dt>name</dt>
+<dd>
+<p>body</p>
+</dd>
+</dl>
+</li>
+</ol>
+.
