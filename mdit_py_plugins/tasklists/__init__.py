@@ -89,7 +89,12 @@ def tasklists_plugin(
     def todoify(token: Token) -> None:
         assert token.children is not None
         token.children.insert(0, make_checkbox(token))
-        token.children[1].content = token.children[1].content[3:]
+        if token.children[1].type == "link_open":
+            # "[x]" matched a reference definition, so it was parsed as a link:
+            # drop its link_open, text and link_close tokens
+            del token.children[1:4]
+        else:
+            token.children[1].content = token.children[1].content[3:]
         token.content = token.content[3:]
 
         if use_label_wrapper:
