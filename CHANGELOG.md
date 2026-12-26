@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- 🐛 FIX: `tasklists`: preserve existing CSS classes on task items and their lists.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.
