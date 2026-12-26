@@ -31,6 +31,14 @@ from markdown_it.token import Token
 _GFM_WHITESPACE_RE = r"[ \t\n\v\f\r]"
 
 
+def _add_class(token: Token, class_name: str) -> None:
+    existing = token.attrGet("class")
+    if existing is None or existing == "":
+        token.attrSet("class", class_name)
+    elif class_name not in re.split(r"[ \t\n\f\r]+", str(existing)):
+        token.attrSet("class", f"{existing} {class_name}")
+
+
 def tasklists_plugin(
     md: MarkdownIt,
     enabled: bool = False,
@@ -61,20 +69,23 @@ def tasklists_plugin(
         # as we scan forward, so finding a list item's parent is O(1) rather than
         # a backward scan (which made long task lists quadratic)
         last_at_level: dict[int, int] = {}
+        marked_parents: set[int] = set()
         scanned = 0
         for i in range(2, len(tokens) - 1):
             if is_todo_item(tokens, i):
                 todoify(tokens[i])
-                tokens[i - 2].attrSet(
-                    "class",
-                    "task-list-item" + (" enabled" if not disable_checkboxes else ""),
-                )
+                _add_class(tokens[i - 2], "task-list-item")
+                if not disable_checkboxes:
+                    _add_class(tokens[i - 2], "enabled")
                 # record every token before the list item
                 while scanned < i - 2:
                     last_at_level[tokens[scanned].level] = scanned
                     scanned += 1
                 parent = last_at_level.get(tokens[i - 2].level - 1, -1)
-                tokens[parent].attrSet("class", "contains-task-list")
+                # Only check each parent class once, even when a list has many tasks.
+                if parent not in marked_parents:
+                    _add_class(tokens[parent], "contains-task-list")
+                    marked_parents.add(parent)
 
     md.core.ruler.after("inline", "github-tasklists", fcn)
 

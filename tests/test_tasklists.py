@@ -3,9 +3,11 @@ import re
 from textwrap import dedent
 
 from markdown_it import MarkdownIt
+from markdown_it.rules_core import StateCore
 from markdown_it.utils import read_fixture_file
 import pytest
 
+from mdit_py_plugins.attrs import attrs_block_plugin
 from mdit_py_plugins.tasklists import tasklists_plugin
 
 FIXTURE_PATH = Path(__file__).parent.joinpath("fixtures", "tasklists.md")
@@ -81,3 +83,41 @@ def test_label_after_entity_is_shown_literally():
     )
     labels = re.findall(r"<label [^>]*>(.*?)</label>", md.render("- [ ] a &amp; b\n"))
     assert labels == [" a &amp;amp; b"]
+
+
+@pytest.mark.parametrize("existing_marker", ["", " .contains-task-list"])
+def test_preserve_task_list_classes(existing_marker: str) -> None:
+    md = MarkdownIt().use(attrs_block_plugin).use(tasklists_plugin)
+    text = md.render(
+        f"{{.shopping{existing_marker} #today}}\n"
+        "- [ ] buy fruit\n"
+        "  - [x] almonds\n"
+        "- [x] buy milk\n\n"
+        "{.normal #other}\n"
+        "- regular item\n"
+    )
+    assert '<ul id="today" class="shopping contains-task-list">' in text
+    assert '<ul class="contains-task-list">' in text
+    assert '<ul id="other" class="normal">' in text
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_preserve_task_item_classes(enabled: bool) -> None:
+    md = MarkdownIt().use(tasklists_plugin, enabled=enabled)
+
+    def add_item_attributes(state: StateCore) -> None:
+        for token in state.tokens:
+            if token.type == "list_item_open":
+                token.attrSet("class", "priority task-list-item")
+                token.attrSet("data-status", "today")
+
+    md.core.ruler.before("github-tasklists", "item_attributes", add_item_attributes)
+    text = md.render("- [x] buy milk\n- regular item\n")
+    classes = (
+        "priority task-list-item enabled" if enabled else "priority task-list-item"
+    )
+    assert f'<li class="{classes}" data-status="today"><input' in text
+    assert (
+        '<li class="priority task-list-item" data-status="today">regular item</li>'
+        in text
+    )
