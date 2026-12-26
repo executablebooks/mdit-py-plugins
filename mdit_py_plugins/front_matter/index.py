@@ -3,8 +3,6 @@
 from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock
 
-from mdit_py_plugins.utils import is_code_block
-
 
 def front_matter_plugin(md: MarkdownIt) -> None:
     """Plugin ported from
@@ -91,7 +89,8 @@ def _front_matter_rule(
         if start >= maximum or state.src[start] != marker_chr:
             continue
 
-        if is_code_block(state, nextLine):
+        # Indented dashes can be part of a YAML block scalar.
+        if state.sCount[nextLine] != 0:
             continue
 
         pos = start + 1

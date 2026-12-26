@@ -71,3 +71,15 @@ def test_short_source():
 
     # The code should not raise an IndexError.
     assert md.parse("-")
+
+
+@pytest.mark.parametrize("closer", ["---", "..."])
+def test_indented_dashes_in_block_scalar(closer: str) -> None:
+    md = MarkdownIt("commonmark").use(front_matter_plugin)
+    metadata = "description: |\n  before\n  ---\n  after"
+    source = f"---\n{metadata}\n{closer}\n# Head\n"
+    tokens = md.parse(source)
+    assert tokens[0].type == "front_matter"
+    assert tokens[0].content == metadata
+    assert tokens[0].map == [0, 6]
+    assert md.render(source) == "\n<h1>Head</h1>\n"
