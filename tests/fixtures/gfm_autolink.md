@@ -305,3 +305,29 @@ www.a.b.c.d.e.f.g.h.i.j.k.l_
 <p>www.a_b.c www.a.b.c.d.e.f.g.h.i.j.k_</p>
 <p><a href="http://www.a.b.c.d.e.f.g.h.i.j.k.l">www.a.b.c.d.e.f.g.h.i.j.k.l</a>_</p>
 .
+
+Email with underscores in the local part
+.
+first_last@example.com
+
+a__b_c@example.com
+
+Mail john.doe_1@example.com now
+
+(first_last@example.com)
+
+*first_last@example.com*
+.
+<p><a href="mailto:first_last@example.com">first_last@example.com</a></p>
+<p><a href="mailto:a__b_c@example.com">a__b_c@example.com</a></p>
+<p>Mail <a href="mailto:john.doe_1@example.com">john.doe_1@example.com</a> now</p>
+<p>(<a href="mailto:first_last@example.com">first_last@example.com</a>)</p>
+<p><em><a href="mailto:first_last@example.com">first_last@example.com</a></em></p>
+.
+
+Underscore that can open emphasis before an email
+.
+_a me@example.com b_
+.
+<p><em>a <a href="mailto:me@example.com">me@example.com</a> b</em></p>
+.

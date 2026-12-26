@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- 🐛 FIX: `gfm_autolink`: an email with `_` in its local part is linked whole; `first_last@example.com` linked only `last@example.com`.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.

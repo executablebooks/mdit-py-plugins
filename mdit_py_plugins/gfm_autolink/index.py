@@ -247,6 +247,47 @@ def _protocol_rule(state: StateInline, silent: bool) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _is_local_char(ch: str) -> bool:
+    return ch.isascii() and (ch.isalnum() or ch in ".+-_")
+
+
+def _restore_underscores(state: StateInline) -> None:
+    """Put the start of a local part back into the pending text.
+
+    The emphasis rule makes a token of every ``_``, so only the ``b`` of ``a_b@c.d``
+    is pending at the ``@``. A ``_`` inside a word can neither open nor close emphasis,
+    so it is plain text, and can be moved back with the text in front of it.
+    """
+    tokens, delimiters = state.tokens, state.delimiters
+    parts = [state.pending]
+    while (
+        delimiters
+        and delimiters[-1].token == len(tokens) - 1
+        and delimiters[-1].marker == ord("_")
+        and not (delimiters[-1].open or delimiters[-1].close)
+        and all(_is_local_char(ch) for ch in reversed(parts[-1]))
+    ):
+        delimiters.pop()
+        state.tokens_meta.pop()
+        parts.append(tokens.pop().content)
+        if (
+            tokens
+            and tokens[-1].type == "text"
+            and not (delimiters and delimiters[-1].token == len(tokens) - 1)
+        ):
+            content = tokens[-1].content
+            start = len(content)
+            while start and _is_local_char(content[start - 1]):
+                start -= 1
+            parts.append(content[start:])
+            if start:
+                tokens[-1].content = content[:start]
+                break
+            tokens.pop()
+    if len(parts) > 1:
+        state.pending = "".join(reversed(parts))
+
+
 def _email_rule(state: StateInline, silent: bool) -> bool:
     if silent or state.linkLevel > 0:
         return False  # see _www_inline_rule
@@ -258,10 +299,12 @@ def _email_rule(state: StateInline, silent: bool) -> bool:
     if pos + 1 >= state.posMax:
         return False
 
+    _restore_underscores(state)
+
     # Back-scan pending text for the local part of the email.
     local_rev: list[str] = []
     for ch in reversed(state.pending):
-        if ch.isascii() and (ch.isalnum() or ch in ".+-_"):
+        if _is_local_char(ch):
             local_rev.append(ch)
         else:
             break
