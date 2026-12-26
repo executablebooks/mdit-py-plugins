@@ -105,6 +105,9 @@ def sub_plugin(md: MarkdownIt) -> None:
     """
     Markdown-it-py plugin to introduce <sub> markup using ~subscript~.
 
+    Escape ordinary spaces with a backslash. Other whitespace, such as tabs
+    and line breaks, is not allowed inside the subscript.
+
     Ported from
     https://github.com/markdown-it/markdown-it-sub/blob/master/index.mjs
 
