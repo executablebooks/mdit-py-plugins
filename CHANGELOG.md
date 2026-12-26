@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- 🐛 FIX: attrs: a quoted value that spans several lines is no longer cut off at the first line break; each line break becomes a space.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.

@@ -576,3 +576,13 @@ Indented by 4 spaces, DISABLE-CODEBLOCKS
 .
 <h1 id="a" b="c" class="a">head</h1>
 .
+
+quoted value over several lines
+.
+[a]{title="one
+two
+three"} and `b`{k="c
+d" .e}
+.
+<p><span title="one two three">a</span> and <code k="c d" class="e">b</code></p>
+.

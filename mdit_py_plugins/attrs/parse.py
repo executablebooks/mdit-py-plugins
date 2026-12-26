@@ -73,10 +73,12 @@ class TokenState:
                 if idx + 1 < len(self._tokens):
                     start, end, ttype = self._tokens[idx + 1]
                     if ttype == "value":
+                        # as in djot, a line break in a quoted value is a space
+                        value = string[start:end].replace("\n", " ")
                         if key == "class":
-                            classes.append(string[start:end])
+                            classes.append(value)
                         else:
-                            attributes[key] = string[start:end]
+                            attributes[key] = value
                         idx += 1
             idx += 1
         if classes:
@@ -269,10 +271,6 @@ def handle_scanning_quoted_value(char: str, pos: int, tokens: TokenState) -> Sta
         raise ParseError(
             f"Unexpected character whilst scanning quoted value: {char}", pos
         )
-
-    if char == "\n":
-        tokens.append(tokens.start + 1, pos, "value")
-        return State.SCANNING_QUOTED_VALUE
 
     return State.SCANNING_QUOTED_VALUE
 
