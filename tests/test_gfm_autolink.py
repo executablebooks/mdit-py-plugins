@@ -29,6 +29,22 @@ def test_gfm_autolink_fixtures(line, title, input, expected):
         raise
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "a http://example.com b",
+        "a www.example.com b",
+        "a mailto:me@example.com b",
+        "a me@example.com b",
+    ],
+)
+def test_rejected_link_keeps_its_text(source):
+    """A URL that ``validateLink`` rejects is left as plain text."""
+    md = MarkdownIt("commonmark").use(gfm_autolink_plugin)
+    md.validateLink = lambda url: False
+    assert md.render(source) == f"<p>{source}</p>\n"
+
+
 def test_www_after_a_rolled_back_parse():
     """A rule may tokenize ahead and roll back; a www. it passed still links.
 
