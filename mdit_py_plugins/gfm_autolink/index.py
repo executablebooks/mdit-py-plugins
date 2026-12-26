@@ -104,12 +104,12 @@ def _create_autolink(
     (the back-scanned protocol or local part).  The parser position is
     then advanced by ``total_len - bscan_len`` characters.
     """
-    if bscan_len:
-        state.pending = state.pending[:-bscan_len]
-
     full_url = state.md.normalizeLink(url)
     if not state.md.validateLink(full_url):
         return False
+
+    if bscan_len:
+        state.pending = state.pending[:-bscan_len]
 
     token = state.push("link_open", "a", 1)
     token.attrs = {"href": full_url}

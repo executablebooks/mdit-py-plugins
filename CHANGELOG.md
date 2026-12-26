@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- 🐛 FIX: `gfm_autolink`: a URL or email that `md.validateLink` rejects keeps its whole text; its `http`, `mailto` or local part was dropped.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.
