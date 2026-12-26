@@ -16,4 +16,5 @@ def is_code_block(state: StateBlock, line: int) -> bool:
 
 # Regex for subscript and superscript plugins
 UNESCAPE_RE = re.compile(r"\\([ \\!\"#$%&'()*+,./:;<=>?@[\]^_`{|}~-])")
-WHITESPACE_RE = re.compile(r"(^|[^\\])(\\\\)*\s")
+# Only an ASCII space can be escaped by UNESCAPE_RE.
+WHITESPACE_RE = re.compile(r"[^\S ]|(?:^|[^\\])(?:\\\\)* ")

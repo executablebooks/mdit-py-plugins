@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- Subscripts and superscripts no longer treat escaped tabs, line breaks, or other non-space whitespace as part of their markup. Escaped ordinary spaces still work.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.
