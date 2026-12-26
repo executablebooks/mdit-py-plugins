@@ -109,7 +109,8 @@ requires a mapping or particular fields.
 The extraction example returns `None` when no front matter is present and an empty
 string for an empty front-matter block.
 Place the opening `---` at the very start of the document, without leading blank
-lines or indentation, and close the block with another `---` line.
+lines or indentation, and close the block with an unindented `---` or `...` line.
+An indented `---` inside a YAML block scalar stays in the metadata.
 
 ## GFM (GitHub Flavored Markdown)
 
