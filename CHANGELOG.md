@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- Keep text starting with `---draft` or similar prefixes visible when using `front_matter_plugin`.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.
