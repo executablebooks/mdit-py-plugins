@@ -167,9 +167,10 @@ def _fieldlist_rule(
 
             has_first_line = contentStart < maximum
             if block_indent is None:  # no body content
-                if not has_first_line:  # noqa: SIM108
-                    # no body or first line, so just use default
-                    block_indent = 2
+                if not has_first_line:
+                    # no body or first line, so just use default,
+                    # relative to the enclosing block (e.g. a list item)
+                    block_indent = state.blkIndent + 2
                 else:
                     # only a first line, so use it's indent
                     block_indent = first_line_body_indent

@@ -608,3 +608,38 @@ An escaped colon on a following line continues the field body:
 </dd>
 </dl>
 .
+
+Field without a body, in a list item
+.
+- :name1:
+  :name2: body
+
+  after
+
+1. :name1:
+
+   after
+.
+<ul>
+<li>
+<dl class="field-list">
+<dt>name1</dt>
+<dd></dd>
+<dt>name2</dt>
+<dd>
+<p>body</p>
+</dd>
+</dl>
+<p>after</p>
+</li>
+</ul>
+<ol>
+<li>
+<dl class="field-list">
+<dt>name1</dt>
+<dd></dd>
+</dl>
+<p>after</p>
+</li>
+</ol>
+.

@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- 🐛 FIX: `field_list`: a field without a body, in a list item, no longer takes the next field or paragraph of the item as its body.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.
