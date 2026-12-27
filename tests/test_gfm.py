@@ -27,3 +27,13 @@ def test_gfm_fixtures(line, title, input, expected):
     except AssertionError:
         print(text)
         raise
+
+
+def test_disallowed_raw_html_is_inert():
+    """A tag the filter covers reaches the output as text, not as markup."""
+    src = "Hello <script>alert(document.domain)</script>\n"
+    assert "<script>" in MarkdownIt("commonmark").render(src)
+
+    md = MarkdownIt("commonmark").use(gfm_plugin)
+    assert "<script" not in md.render(src)
+    assert "&lt;script>alert(document.domain)&lt;/script>" in md.render(src)
