@@ -66,6 +66,12 @@ def test_dots_closer_on_the_last_line():
     assert md.render("---\na: 1\n...\n") == md.render("---\na: 1\n---\n") == ""
 
 
+def test_dashes_attached_to_text_are_not_front_matter():
+    md = MarkdownIt("commonmark").use(front_matter_plugin)
+    source = "---draft\n\nKeep this paragraph.\n\n---\n"
+    assert md.render(source) == MarkdownIt("commonmark").render(source)
+
+
 def test_short_source():
     md = MarkdownIt("commonmark").use(front_matter_plugin)
 

@@ -10,7 +10,9 @@ def front_matter_plugin(md: MarkdownIt) -> None:
     """Plugin ported from
     `markdown-it-front-matter <https://github.com/ParkSB/markdown-it-front-matter>`__.
 
-    It parses initial metadata, stored between opening/closing dashes:
+    It parses initial metadata stored between opening and closing dashes.
+    The opening dashes must be followed by a space, tab or end of line.
+    Text such as ``---draft`` remains ordinary Markdown.
 
     .. code-block:: md
 
@@ -54,6 +56,8 @@ def _front_matter_rule(
     marker_count = pos - start
 
     if marker_count < min_markers:
+        return False
+    if pos < maximum and state.src[pos] not in " \t":
         return False
 
     # Since start is found, we can report success here in validation mode
