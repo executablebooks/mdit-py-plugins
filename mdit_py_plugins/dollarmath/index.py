@@ -360,11 +360,17 @@ def math_block_dollar(
                 if allow_labels:
                     # reverse the line and match
                     eqnoMatch = DOLLAR_EQNO_REV.match(lineText[::-1])
-                    if eqnoMatch:
+                    # the `$$` before the label must not be the opening one,
+                    # as in `$$(a+b)`, where the parentheses are part of the math
+                    if eqnoMatch and eqnoMatch.end() <= len(lineText) - 2:
                         haveEndMarker = True
                         label = eqnoMatch.group(1)[::-1]
                         end = end - eqnoMatch.end()
                     elif trailing_close:
+                        return False
+                    elif eqnoMatch and state.isEmpty(startLine + 1):
+                        # e.g. a label left on its own line: do not open a block
+                        # that could run on into the text below
                         return False
                 elif trailing_close:
                     return False
