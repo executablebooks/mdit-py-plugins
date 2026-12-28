@@ -6,7 +6,7 @@ import pytest
 
 from mdit_py_plugins.anchors import anchors_plugin
 from mdit_py_plugins.anchors.index import slugify
-from mdit_py_plugins.attrs import attrs_block_plugin
+from mdit_py_plugins.attrs import attrs_block_plugin, attrs_plugin
 
 FIXTURE_PATH = Path(__file__).parent
 
@@ -113,6 +113,21 @@ def test_explicit_heading_id_edge_cases(source: str, expected_ids: list[str]) ->
     rendered = md.renderer.render(tokens, md.options, {})
     assert 'id=""' not in rendered
     assert 'href="#"' not in rendered
+
+
+def test_generated_anchor_avoids_block_and_inline_ids() -> None:
+    """A heading permalink must target the heading, not an earlier paragraph."""
+    md = (
+        MarkdownIt("commonmark")
+        .use(attrs_block_plugin)
+        .use(attrs_plugin)
+        .use(anchors_plugin, permalink=True)
+    )
+    html = md.render("{#install}\nIntro\n\n# Install\n\n[Guide](url){#install-1}")
+    assert '<p id="install">Intro</p>' in html
+    assert '<a href="url" id="install-1">Guide</a>' in html
+    assert '<h1 id="install-2">' in html
+    assert 'href="#install-2"' in html
 
 
 def test_explicit_heading_id_plugin_order() -> None:
