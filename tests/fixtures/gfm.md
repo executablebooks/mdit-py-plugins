@@ -127,3 +127,34 @@ $$
 x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
 </div>
 .
+
+GFM: disallowed raw HTML
+.
+<strong> <title> <style> <em>
+
+<blockquote>
+  <xmp> is disallowed.  <XMP> is also disallowed.
+</blockquote>
+.
+<p><strong> &lt;title> &lt;style> <em></p>
+<blockquote>
+  &lt;xmp> is disallowed.  &lt;XMP> is also disallowed.
+</blockquote>
+.
+
+GFM: disallowed raw HTML, closing tags and attributes
+.
+Hello <script type="text/javascript">alert(1)</script> world
+
+<iframe src="https://example.com/"></iframe>
+.
+<p>Hello &lt;script type="text/javascript">alert(1)&lt;/script> world</p>
+&lt;iframe src="https://example.com/">&lt;/iframe>
+.
+
+GFM: raw HTML whose tag name only starts with a disallowed one
+.
+<styles> <scriptx> <title/> <plaintext >
+.
+<p><styles> <scriptx> &lt;title/> &lt;plaintext ></p>
+.
