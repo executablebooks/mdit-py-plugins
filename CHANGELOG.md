@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- Use a high-resolution timer on Windows for rendering time comparisons in the test suite.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.

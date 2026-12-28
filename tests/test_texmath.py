@@ -1,6 +1,7 @@
 import gc
 from pathlib import Path
 import re
+import sys
 from textwrap import dedent
 import time
 
@@ -297,16 +298,18 @@ def test_custom_rule_pattern(anchor):
 
 
 def _render_seconds(md: MarkdownIt, source: str) -> float:
-    """Time one render in CPU seconds, with the garbage collector paused.
+    """Time one render in seconds, with the garbage collector paused.
 
-    CPU time rather than wall time, so other processes on a busy machine do not count.
+    Use CPU time to exclude other processes, except on Windows where the
+    clock can report zero for a short render.
     """
     gc_was_enabled = gc.isenabled()
     gc.disable()
     try:
-        start = time.process_time()
+        clock = time.perf_counter if sys.platform == "win32" else time.process_time
+        start = clock()
         md.render(source)
-        return time.process_time() - start
+        return clock() - start
     finally:
         if gc_was_enabled:
             gc.enable()
