@@ -1,6 +1,7 @@
 from collections.abc import Callable
 import gc
 from pathlib import Path
+import sys
 from textwrap import dedent
 import time
 
@@ -80,17 +81,18 @@ def test_fixtures(line, title, input, expected):
 
 
 def _render_seconds(md: MarkdownIt, source: str) -> float:
-    """The CPU time of one render, with the garbage collector paused.
+    """The duration of one render, with the garbage collector paused.
 
-    CPU time rather than wall time, so that other processes on a busy machine
-    do not count.
+    Use CPU time to exclude other processes, except on Windows where the
+    clock can report zero for a short render.
     """
     gc_was_enabled = gc.isenabled()
     gc.disable()
     try:
-        start = time.process_time()
+        clock = time.perf_counter if sys.platform == "win32" else time.process_time
+        start = clock()
         md.render(source)
-        return time.process_time() - start
+        return clock() - start
     finally:
         if gc_was_enabled:
             gc.enable()

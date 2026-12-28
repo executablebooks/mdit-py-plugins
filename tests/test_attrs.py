@@ -463,19 +463,21 @@ def test_parse_at_offset_reads_in_place(attrs, rest):
 
 
 def _render_seconds(render: Callable[[str], object], source: str) -> float:
-    """Time one render in CPU seconds, with the garbage collector and tracer paused.
+    """Time one render in seconds, with the garbage collector and tracer paused.
 
-    CPU time rather than wall time, so other processes on a busy machine do not count;
-    with no tracer (``pytest --cov`` sets one), so it does not inflate the times.
+    Use CPU time to exclude other processes, except on Windows where the
+    clock can report zero for a short render.
+    Run with no tracer (``pytest --cov`` sets one), so it does not inflate the times.
     """
     gc_was_enabled = gc.isenabled()
     gc.disable()
     tracer = sys.gettrace()
     sys.settrace(None)
     try:
-        start = time.process_time()
+        clock = time.perf_counter if sys.platform == "win32" else time.process_time
+        start = clock()
         render(source)
-        return time.process_time() - start
+        return clock() - start
     finally:
         sys.settrace(tracer)
         if gc_was_enabled:

@@ -2,6 +2,7 @@
 
 import gc
 from pathlib import Path
+import sys
 import time
 
 from markdown_it import MarkdownIt
@@ -54,10 +55,12 @@ def test_www_after_a_rolled_back_parse():
     )
 
 
-def _cpu_seconds(md: MarkdownIt, source: str) -> float:
-    start = time.process_time()
+def _render_seconds(md: MarkdownIt, source: str) -> float:
+    # On Windows process_time can report zero for a short render.
+    clock = time.perf_counter if sys.platform == "win32" else time.process_time
+    start = clock()
     md.render(source)
-    return time.process_time() - start
+    return clock() - start
 
 
 # This plugin cannot join the superlinear-time guard in test_redos.py, which runs
@@ -98,14 +101,14 @@ def test_autolink_scan_is_linear(make, n):
     md = MarkdownIt("commonmark").use(gfm_autolink_plugin)
     small_source, large_source = make(n), make(4 * n)
     small = large = float("inf")
-    # CPU time, best of three, alternating the sizes and without garbage
+    # Best of three, alternating the sizes and without garbage
     # collection, so that neither a busy machine nor a collection skews one side
     gc_enabled = gc.isenabled()
     gc.disable()
     try:
         for _ in range(3):
-            small = min(small, _cpu_seconds(md, small_source))
-            large = min(large, _cpu_seconds(md, large_source))
+            small = min(small, _render_seconds(md, small_source))
+            large = min(large, _render_seconds(md, large_source))
     finally:
         if gc_enabled:
             gc.enable()
