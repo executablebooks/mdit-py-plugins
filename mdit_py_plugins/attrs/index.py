@@ -68,7 +68,7 @@ def attrs_plugin(
         as a baseline protection against script injection.
         Other attributes, including ``style``, are kept.
         Whatever ``allowed`` says, the URL-valued attributes
-        ``href``, ``src``, ``action``, ``formaction`` and ``xlink:href``
+        ``href``, ``src``, ``action``, ``formaction``, ``xlink:href``, ``poster``, ``background``, ``cite``, ``data``, ``longdesc``, ``dynsrc``, ``lowsrc``, ``manifest``, ``codebase``, ``classid``, ``code``, ``object``, ``usemap``, ``profile`` and ``list``, together with every URL in ``ping`` and ``archive`` and every candidate URL in ``srcset`` and ``imagesrcset``,
         are removed when ``md.validateLink`` rejects their value
         (for example a ``javascript:`` URL), as for Markdown links and images.
         This is not a full sanitiser: to safely render untrusted input,
@@ -118,7 +118,7 @@ def attrs_block_plugin(md: MarkdownIt, *, allowed: Sequence[str] | None = None) 
         as a baseline protection against script injection.
         Other attributes, including ``style``, are kept.
         Whatever ``allowed`` says, the URL-valued attributes
-        ``href``, ``src``, ``action``, ``formaction`` and ``xlink:href``
+        ``href``, ``src``, ``action``, ``formaction``, ``xlink:href``, ``poster``, ``background``, ``cite``, ``data``, ``longdesc``, ``dynsrc``, ``lowsrc``, ``manifest``, ``codebase``, ``classid``, ``code``, ``object``, ``usemap``, ``profile`` and ``list``, together with every URL in ``ping`` and ``archive`` and every candidate URL in ``srcset`` and ``imagesrcset``,
         are removed when ``md.validateLink`` rejects their value
         (for example a ``javascript:`` URL), as for Markdown links and images.
         This is not a full sanitiser: to safely render untrusted input,
@@ -348,7 +348,32 @@ def _merge_attrs_blocks(stacked: Sequence[Token], token: Token) -> dict[str, Any
     return merged
 
 
-_URL_ATTRS = frozenset(("href", "src", "action", "formaction", "xlink:href"))
+_URL_ATTRS = frozenset(
+    (
+        "href",
+        "src",
+        "action",
+        "formaction",
+        "xlink:href",
+        "poster",
+        "background",
+        "cite",
+        "data",
+        "longdesc",
+        "dynsrc",
+        "lowsrc",
+        "manifest",
+        "codebase",
+        "classid",
+        "code",
+        "object",
+        "usemap",
+        "profile",
+        "list",
+    )
+)
+_URL_LIST_ATTRS = frozenset(("ping", "archive"))
+_SRCSET_ATTRS = frozenset(("srcset", "imagesrcset"))
 """Attributes whose value is a URL, checked with ``md.validateLink``."""
 
 _URL_IGNORED_RE = re.compile(r"[\t\n\r]")
@@ -377,6 +402,53 @@ def _is_valid_url(md: MarkdownIt, value: Any) -> bool:
     return md.validateLink(md.normalizeLink(url))
 
 
+def _srcset_urls(value: str) -> list[str]:
+    """Return the candidate URLs in a ``srcset`` value.
+
+    Candidates are comma separated and may carry a descriptor after
+    whitespace (for example ``image.png 2x``). A URL itself may contain
+    commas, as ``data:`` URLs do, so only a comma following a descriptor,
+    or trailing the URL, separates candidates.
+    """
+    urls: list[str] = []
+    index = 0
+    length = len(value)
+    while index < length:
+        while index < length and (value[index].isspace() or value[index] == ","):
+            index += 1
+        if index >= length:
+            break
+        start = index
+        while index < length and not value[index].isspace():
+            index += 1
+        url = value[start:index]
+        if url.endswith(","):
+            url = url.rstrip(",")
+            if url:
+                urls.append(url)
+            continue
+        # Skip any descriptor, up to the comma separating candidates.
+        while index < length and value[index] != ",":
+            index += 1
+        urls.append(url)
+    return urls
+
+
+def _is_valid_url_attr(md: MarkdownIt, name: str, value: str) -> bool:
+    """Return whether a URL-valued attribute passes link validation.
+
+    Attributes holding several URLs are only valid when every URL in
+    them is valid, so one rejected candidate removes the attribute.
+    """
+    if name in _URL_LIST_ATTRS:
+        return all(_is_valid_url(md, url) for url in value.split())
+    if name in _SRCSET_ATTRS:
+        return all(_is_valid_url(md, url) for url in _srcset_urls(value))
+    if name in _URL_ATTRS:
+        return _is_valid_url(md, value)
+    return True
+
+
 def _add_attrs(
     md: MarkdownIt,
     token: Token,
@@ -399,7 +471,7 @@ def _add_attrs(
     disallowed.update(
         (k, v)
         for k, v in attrs.items()
-        if k not in disallowed and k.lower() in _URL_ATTRS and not _is_valid_url(md, v)
+        if k not in disallowed and not _is_valid_url_attr(md, k.lower(), v)
     )
 
     if disallowed:
