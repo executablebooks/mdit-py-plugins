@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from itertools import chain
 import re
 
 from markdown_it import MarkdownIt
@@ -30,7 +31,8 @@ def anchors_plugin(
         <h1 id="title-string">Title String <a class="header-anchor" href="#title-string">¶</a></h1>
 
     Explicit heading IDs (e.g. ``{#id}`` from ``attrs_block_plugin``) are preserved,
-    at any level, and generated IDs avoid collisions with them.
+    at any level. Generated IDs also avoid explicit IDs on other block and
+    inline tokens, such as paragraphs and links.
     Explicit IDs are not de-duplicated, and an empty explicit ID counts as no ID.
     A generated empty slug (a title with no slug-able characters, e.g. ``## ???``)
     likewise counts as no ID.
@@ -72,13 +74,13 @@ def _make_anchors_func(
     permalinkSpace: bool,
 ) -> Callable[[StateCore], None]:
     def _anchor_func(state: StateCore) -> None:
-        # reserve every explicit heading id (at any level) up front,
-        # so a generated slug never collides with one, whatever the order;
-        # an empty id is treated as absent
+        # Reserve explicit IDs before generating any slugs, even when the
+        # element with that ID comes after the heading.
         slugs: set[str] = {
-            str(heading_id)
-            for token in state.tokens
-            if token.type == "heading_open" and (heading_id := token.attrGet("id"))
+            str(token_id)
+            for block in state.tokens
+            for token in chain((block,), block.children or ())
+            if (token_id := token.attrGet("id"))
         }
         next_suffix: dict[str, int] = {}
         for idx, token in enumerate(state.tokens):
