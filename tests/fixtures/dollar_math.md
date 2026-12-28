@@ -706,3 +706,63 @@ $a$ b $c$ 9
 .
 <p><span class="math inline">a</span> b <span class="math inline">c</span> 9</p>
 .
+
+block math opening with a parenthesised group is not an equation label:
+.
+$$(a+b)
+^2$$
+.
+<div class="math block">
+(a+b)
+^2
+</div>
+.
+
+block math opening with a parenthesised group, closed on its own line:
+.
+$$ (f \circ g)
+$$ (1)
+.
+<div id="1" class="math block">
+<a href="#1" class="mathlabel" title="Permalink to this equation">¶</a>
+(f \circ g)
+</div>
+.
+
+unclosed block math holding only a parenthesised group:
+.
+$$(a+b)
+.
+<p>$$(a+b)</p>
+.
+
+empty block math followed by a label:
+.
+$$$$ (1)
+.
+<div id="1" class="math block">
+<a href="#1" class="mathlabel" title="Permalink to this equation">¶</a>
+
+</div>
+.
+
+a label left on its own line does not open a block over the text below:
+.
+$$a=1$$
+$$ (1)
+
+Prose.
+
+$$
+b
+$$
+.
+<div class="math block">
+a=1
+</div>
+<p>$$ (1)</p>
+<p>Prose.</p>
+<div class="math block">
+b
+</div>
+.

@@ -1,5 +1,10 @@
 # Change Log
 
+## Unreleased
+
+- Keep the math of a `$$` block that opens with a parenthesised group, such as `$$(a+b)`, when using `dollarmath_plugin`:
+  the opening `$$` was also read as the closing one, giving an empty equation labelled `a+b`.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.
