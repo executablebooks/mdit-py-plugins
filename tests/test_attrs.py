@@ -635,3 +635,98 @@ def test_block_attrs_resolve_is_linear(make, n):
     """
     md = MarkdownIt("commonmark").use(attrs_block_plugin)
     _assert_linear(md.render, make, n)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "poster",
+        "background",
+        "cite",
+        "data",
+        "longdesc",
+        "dynsrc",
+        "lowsrc",
+        "manifest",
+        "codebase",
+        "classid",
+        "code",
+        "object",
+        "usemap",
+        "profile",
+        "list",
+    ],
+)
+def test_attrs_sibling_url_attributes_are_validated(name):
+    """Sibling URL attributes follow the same policy as href/src."""
+    md = MarkdownIt("commonmark").use(attrs_plugin, spans=True)
+    html = md.render(f'[x]{{{name}="javascript:alert(1)"}}')
+    assert name not in html
+    assert "javascript:" not in html
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        '[x]{background="data:image/svg+xml;base64,PHN2Zz4="}',
+        '[x]{poster="vbscript:msgbox(1)"}',
+        '[x]{cite="data:text/html;base64,PHNjcmlwdD4="}',
+    ],
+)
+def test_attrs_sibling_url_data_and_script_schemes_rejected(src):
+    md = MarkdownIt("commonmark").use(attrs_plugin, spans=True)
+    html = md.render(src)
+    assert html == "<p><span>x</span></p>\n"
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        '[x]{ping="https://example.com javascript:alert(1)"}',
+        '[x]{ping="javascript:alert(1) https://example.com"}',
+        '[x]{archive="a.jar javascript:alert(1)"}',
+        '[x]{srcset="a.png 1x, javascript:alert(1) 2x"}',
+        '[x]{srcset="javascript:alert(1), a.png 2x"}',
+        '[x]{imagesrcset="a.png 1x, data:image/svg+xml;base64,PHN2Zz4= 2x"}',
+    ],
+)
+def test_attrs_every_url_candidate_is_validated(src):
+    """One rejected URL removes ping/archive/srcset/imagesrcset."""
+    md = MarkdownIt("commonmark").use(attrs_plugin, spans=True)
+    html = md.render(src)
+    assert html == "<p><span>x</span></p>\n"
+
+
+@pytest.mark.parametrize(
+    "src,expected",
+    [
+        (
+            '[x]{poster="poster.png" cite="https://example.com"}',
+            'poster="poster.png"',
+        ),
+        (
+            '[x]{ping="https://example.com https://example.org"}',
+            'ping="https://example.com https://example.org"',
+        ),
+        (
+            '[x]{archive="a.jar b.jar"}',
+            'archive="a.jar b.jar"',
+        ),
+        (
+            '[x]{srcset="a.png 1x, b.png 2x"}',
+            'srcset="a.png 1x, b.png 2x"',
+        ),
+        (
+            '[x]{srcset="data:image/png;base64,iVBOR 1x, b.png 2x"}',
+            "data:image/png;base64,iVBOR",
+        ),
+        (
+            '[x]{imagesrcset="a.png 480w, b.png 800w"}',
+            'imagesrcset="a.png 480w, b.png 800w"',
+        ),
+        ('[x]{usemap="#map" list="choices"}', 'usemap="#map"'),
+    ],
+)
+def test_attrs_sibling_url_attributes_allow_valid_urls(src, expected):
+    md = MarkdownIt("commonmark").use(attrs_plugin, spans=True)
+    assert expected in md.render(src)
