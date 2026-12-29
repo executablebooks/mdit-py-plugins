@@ -1,5 +1,11 @@
 # Change Log
 
+## Unreleased
+
+### Fixed
+
+- `myst_role` now closes a role only when the closing backticks match the opening run in length.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.
