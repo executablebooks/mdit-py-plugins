@@ -42,18 +42,18 @@ def myst_role(state: StateInline, silent: bool) -> bool:
     if not tick_length:
         return False
 
-    # search for closing ticks
-    match = re.search("`" * tick_length, state.src[pos + 1 :])
+    # search for closing ticks, a run of the same length as the opening ticks
+    match = re.search(rf"(?<!`)`{{{tick_length}}}(?!`)", state.src[pos:])
     if not match:
         return False
-    content = state.src[pos : pos + match.start() + 1].replace("\n", " ")
+    content = state.src[pos : pos + match.start()].replace("\n", " ")
 
     if not silent:
         token = state.push("myst_role", "", 0)
         token.meta = {"name": name}
         token.content = content
 
-    state.pos = pos + match.end() + 1
+    state.pos = pos + match.end()
 
     return True
 

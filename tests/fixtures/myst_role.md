@@ -82,6 +82,20 @@ Inner tick:
 <p><code class="myst role">{abc}[x`yz]</code></p>
 .
 
+Longer inner ticks:
+.
+{abc}`x ``y`` z`
+.
+<p><code class="myst role">{abc}[x ``y`` z]</code></p>
+.
+
+Longer closing ticks:
+.
+{abc}`xyz``
+.
+<p>{abc}`xyz``</p>
+.
+
 Unbalanced ticks:
 .
 {abc}``xyz`
