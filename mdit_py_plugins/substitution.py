@@ -19,8 +19,20 @@ def substitution_plugin(
         a {{ inline }} b
 
     """
+    closing = end_delimiter * 2
+    # An opening delimiter with no closing one after it searched the rest of the
+    # source, so a source holding many of them was quadratic in their number.
+    # No closing delimiter at or after a position means there is none at or after
+    # any later position, so one remembered search answers all of them.
+    # The entry holds the source it searched (a ``str`` cannot be referenced
+    # weakly), so that string stays alive until the rule next runs on another one,
+    # and it is replaced whole, so a parser shared between threads only ever
+    # repeats a search.
+    unclosed: tuple[str, int] | None = None
 
     def _substitution_inline(state: StateInline, silent: bool) -> bool:
+        nonlocal unclosed
+
         try:
             if (
                 state.src[state.pos] != start_delimiter
@@ -31,21 +43,11 @@ def substitution_plugin(
             return False
 
         pos = state.pos + 2
-        found_closing = False
-        while True:
-            try:
-                end = state.src.index(end_delimiter, pos)
-            except ValueError:
-                return False
-            try:
-                if state.src[end + 1] == end_delimiter:
-                    found_closing = True
-                    break
-            except IndexError:
-                return False
-            pos = end + 2
-
-        if not found_closing:
+        if unclosed is not None and unclosed[0] is state.src and unclosed[1] <= pos:
+            return False
+        end = state.src.find(closing, pos)
+        if end < 0:
+            unclosed = (state.src, pos)
             return False
 
         text = state.src[state.pos + 2 : end].strip()
