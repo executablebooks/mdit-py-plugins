@@ -35,6 +35,20 @@ def test_all(line, title, input, expected):
     assert text.rstrip() == expected.rstrip()
 
 
+@pytest.mark.parametrize("space", ["\t", "\v", "\f", "\n", "\r", "\r\n"])
+def test_whitespace_inside_unchecked_marker(space: str) -> None:
+    md = MarkdownIt("commonmark").use(tasklists_plugin)
+    assert md.render(f"- [{space}] **task**") == md.render("- [ ] **task**")
+
+
+@pytest.mark.parametrize(
+    "item", ["[  ] task", "[\u00a0] task", "[?] task", "[ ]\u00a0task"]
+)
+def test_invalid_task_marker_is_literal(item: str) -> None:
+    md = MarkdownIt("commonmark").use(tasklists_plugin)
+    assert md.render(f"- {item}") == f"<ul>\n<li>{item}</li>\n</ul>\n"
+
+
 @pytest.mark.parametrize(
     "source,label",
     [
