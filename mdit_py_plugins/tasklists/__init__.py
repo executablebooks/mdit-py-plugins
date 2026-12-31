@@ -25,10 +25,9 @@ from markdown_it.common.utils import escapeHtml
 from markdown_it.rules_core import StateCore
 from markdown_it.token import Token
 
-# Regex string to match a whitespace character, as specified in
+# Limit \s to the six GFM whitespace characters.
 # https://github.github.com/gfm/#whitespace-character
-# (spec version 0.29-gfm (2019-04-06))
-_GFM_WHITESPACE_RE = r"[ \t\n\v\f\r]"
+_TASK_MARKER_RE = re.compile(r"\[[xX\s]\]\s", re.ASCII)
 
 
 def tasklists_plugin(
@@ -43,6 +42,9 @@ def tasklists_plugin(
     For example::
        - [ ] An item that needs doing
        - [x] An item that is complete
+
+    An unchecked marker accepts one GFM whitespace character between the brackets,
+    including a tab or a line break.
 
     The rendered HTML checkboxes are disabled; to change this, pass a truthy value into the enabled
     property of the plugin options.
@@ -88,8 +90,17 @@ def tasklists_plugin(
 
     def todoify(token: Token) -> None:
         assert token.children is not None
+        if (
+            token.content[1] == "\n"
+            and len(token.children) >= 3
+            and token.children[1].type == "softbreak"
+        ):
+            # The marker spans "[", a soft break, and the start of the next text token.
+            del token.children[:2]
+            token.children[0].content = token.children[0].content[1:]
+        else:
+            token.children[0].content = token.children[0].content[3:]
         token.children.insert(0, make_checkbox(token))
-        token.children[1].content = token.children[1].content[3:]
         token.content = token.content[3:]
 
         if use_label_wrapper:
@@ -109,9 +120,7 @@ def tasklists_plugin(
     def make_checkbox(token: Token) -> Token:
         checkbox = Token("html_inline", "", 0)
         disabled_attr = 'disabled="disabled"' if disable_checkboxes else ""
-        # starts_with_todo_markdown already matched "[ ]", "[x]" or "[X]" followed by
-        # any GFM whitespace, so only the character inside the brackets matters here
-        if token.content[1] == " ":
+        if token.content[1] not in "xX":
             checkbox.content = (
                 '<input class="task-list-item-checkbox" '
                 f'{disabled_attr} type="checkbox">'
@@ -153,4 +162,4 @@ def tasklists_plugin(
 
     def starts_with_todo_markdown(token: Token) -> bool:
         # leading whitespace in a list item is already trimmed off by markdown-it
-        return re.match(rf"\[[ xX]]{_GFM_WHITESPACE_RE}+", token.content) is not None
+        return _TASK_MARKER_RE.match(token.content) is not None

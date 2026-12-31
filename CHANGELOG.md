@@ -1,5 +1,10 @@
 # Change Log
 
+## Unreleased
+
+- `tasklists` now renders an unchecked box when the brackets contain a single tab,
+  vertical tab, form feed or line break, as it does for a space.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.
