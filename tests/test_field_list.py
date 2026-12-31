@@ -39,3 +39,30 @@ def test_all(line, title, input, expected):
     text = md.render(input)
     print(text)
     assert text.rstrip() == expected.rstrip()
+
+
+@pytest.mark.parametrize(
+    "name,sep",
+    [
+        ("a", "\t"),
+        ("a", "\t\t"),
+        ("a", "\t\t\t"),
+        ("a", "\t\t\t\t\t\t"),
+        ("a", " \t"),
+        ("a", "\t "),
+        ("longname", "\t"),
+        ("longname", "\t\t"),
+    ],
+)
+def test_tab_after_field_name(name, sep):
+    """A tab after the field name must not shift the first body line off the line.
+
+    The shift applied to that line counts columns, but it moves a character index,
+    and a tab spans several columns, so the shift could reach back past the start of
+    the line and rewrite the wrong characters: the field marker was then rendered as
+    part of the body, and the body itself was lost.
+    """
+    md = MarkdownIt("commonmark").use(fieldlist_plugin)
+    md.options["xhtmlOut"] = False
+    expected = md.render(f":{name}: body\n continued\n")
+    assert md.render(f":{name}:{sep}body\n continued\n") == expected

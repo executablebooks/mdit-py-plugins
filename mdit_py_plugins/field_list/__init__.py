@@ -187,8 +187,18 @@ def _fieldlist_rule(
                     # we temporarily "shift" it to the left by the difference
                     # between the first line indent and the block indent
                     # and replace the "hole" left with space,
-                    # so that src indexes still match
-                    diff = first_line_body_indent - block_indent
+                    # so that src indexes still match.
+                    # The difference counts columns but moves a character index,
+                    # and whitespace after the field name may be a tab, which spans
+                    # several columns, so the shift is capped at the characters the
+                    # line holds before the body: otherwise it reaches back past the
+                    # start of the line, and of the source, rewriting the wrong
+                    # characters. The shifted line starts at ``block_indent``
+                    # either way, which is what it is reported to start at.
+                    diff = min(
+                        first_line_body_indent - block_indent,
+                        contentStart - state.bMarks[startLine],
+                    )
                     state.src = (
                         state.src[: contentStart - diff]
                         + " " * diff
@@ -196,7 +206,9 @@ def _fieldlist_rule(
                     )
 
                 state.tShift[startLine] = contentStart - diff - state.bMarks[startLine]
-                state.sCount[startLine] = first_line_body_indent - diff
+                state.sCount[startLine] = (
+                    block_indent if diff else first_line_body_indent
+                )
                 state.blkIndent = block_indent
 
                 state.md.block.tokenize(state, startLine, endLine)
