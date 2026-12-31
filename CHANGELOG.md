@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- 🐛 FIX: `attrs_block_plugin` keeps lines like `{#one} or {#two}` as text instead of discarding them and applying the first ID to the following block.
+
 ## 0.8.0 - 2026-12-16
 
 A security and bug-fix release.

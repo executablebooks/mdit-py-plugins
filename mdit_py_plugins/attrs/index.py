@@ -96,7 +96,8 @@ def attrs_plugin(
 def attrs_block_plugin(md: MarkdownIt, *, allowed: Sequence[str] | None = None) -> None:
     """Parse block attributes.
 
-    Block attributes are attributes on a single line, with no other content.
+    Block attributes must occupy a line on their own.
+    A line such as ``{#one} or {#two}`` remains ordinary text.
     They attach the specified attributes to the block below them::
 
         {.a #b c=1}
@@ -282,14 +283,13 @@ def _attr_block_rule(
         return False
 
     try:
-        _end_pos, attrs = parse(state.src, start=pos, end=maximum)
+        end_pos, attrs = parse(state.src, start=pos, end=maximum)
     except ParseError:
         return False
 
-    # if the block was resolved earlier than expected, it's not an attribute block
-    # TODO this was not working in some instances, so I disabled it
-    # if (maximum - 1) != new_pos:
-    #     return False
+    # A line can end in another brace after the attribute group.
+    if end_pos + 1 != maximum:
+        return False
 
     if silent:
         return True

@@ -5,6 +5,16 @@ block with preceding text is not a block
 <p>{#a .a b=c} a</p>
 .
 
+text between attribute groups is not a block
+.
+{#one} or {#two}
+
+# Heading
+.
+<p>{#one} or {#two}</p>
+<h1>Heading</h1>
+.
+
 block no preceding
 .
 {#a .a c=1}
